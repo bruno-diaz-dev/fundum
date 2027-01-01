@@ -1,38 +1,65 @@
 ---
+import { LANGS, UI, localize, splitPath, type Lang } from '../i18n/ui';
+
 interface Props {
+  lang: Lang;
   current?: 'ruta' | 'labs' | 'acerca' | undefined;
 }
-const { current } = Astro.props;
+const { lang, current } = Astro.props;
+const t = UI[lang].nav;
+const other: Lang = lang === 'es' ? 'en' : 'es';
+const otherHref = localize(splitPath(Astro.url.pathname).path, other);
 const links = [
-  { id: 'ruta', href: '/ruta/', label: 'Ruta' },
-  { id: 'labs', href: '/labs/', label: 'Labs' },
-  { id: 'acerca', href: '/acerca/', label: 'Acerca' },
+  { id: 'ruta', href: localize('/ruta/', lang), label: t.route },
+  { id: 'labs', href: localize('/labs/', lang), label: t.labs },
+  { id: 'acerca', href: localize('/acerca/', lang), label: t.about },
 ] as const;
 ---
 
 <header class="top">
   <div class="wrap row">
-    <a class="mark" href="/" aria-label="Fundum, inicio">
+    <a class="mark" href={localize('/', lang)} aria-label={t.home}>
       <span class="glyph" aria-hidden="true">
         ›f_
       </span>
       <span>Fundum</span>
     </a>
-    <nav aria-label="Principal">
+    <nav aria-label={t.main}>
       {links.map((l) => (
         <a href={l.href} aria-current={current === l.id ? 'page' : undefined}>
           {l.label}
         </a>
       ))}
     </nav>
-    <button class="theme" type="button" data-theme-toggle title="Cambiar tema (T)">
+    <a
+      class="lang mono"
+      href={otherHref}
+      hreflang={other}
+      lang={other}
+      aria-label={t.switchLang}
+      title={t.switchLang}
+      data-lang={other}
+    >
+      {LANGS.map((l) => (
+        <span data-on={l === lang}>{l.toUpperCase()}</span>
+      ))}
+    </a>
+    <button class="theme" type="button" data-theme-toggle title={t.themeHint}>
       <kbd>T</kbd>
-      <span>Tema</span>
+      <span>{t.theme}</span>
     </button>
   </div>
 </header>
 
 <script>
+  import { localize, splitPath, type Lang } from '../i18n/ui';
+
+  const lang = document.querySelector<HTMLAnchorElement>('[data-lang]')!;
+  const target = lang.dataset.lang as Lang;
+  // A missing page is served under the address that was typed, which the build cannot know.
+  lang.href = localize(splitPath(location.pathname).path, target);
+  lang.addEventListener('click', () => localStorage.setItem('fundum:lang', target));
+
   const root = document.documentElement;
   const toggle = () => {
     const next = root.dataset.theme === 'light' ? 'dark' : 'light';
@@ -83,8 +110,19 @@ const links = [
   nav a[aria-current='page'] {
     color: var(--text);
   }
-  .theme {
+  .lang {
     margin-left: auto;
+    display: flex;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--faint);
+    text-decoration: none;
+  }
+  .lang [data-on='true'],
+  .lang:hover {
+    color: var(--text);
+  }
+  .theme {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -99,7 +137,13 @@ const links = [
   }
   @media (max-width: 640px) {
     .row {
-      gap: 20px;
+      gap: 18px;
+    }
+    nav {
+      gap: 18px;
+    }
+    .lang [data-on='true'] {
+      display: none;
     }
     .theme span {
       display: none;

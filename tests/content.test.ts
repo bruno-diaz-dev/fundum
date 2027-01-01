@@ -6,6 +6,7 @@ import { guideStep, initialState, run } from '../src/lib/lab/engine';
 import { LabSchema } from '../src/schema/lab';
 import { LessonSchema } from '../src/schema/lesson';
 import { ModuleSchema } from '../src/schema/module';
+import { LabTextSchema, LessonTextSchema, ModuleTextSchema, translateLab } from '../src/schema/translation';
 
 const root = join(import.meta.dirname, '..', 'src', 'content');
 const files = (dir: string, ext: string) =>
@@ -34,6 +35,16 @@ const lessons = files('lessons', '.md').map((f) => {
   return { ...f, data: LessonSchema.parse(frontMatter(text)), code: codeOf(text) };
 });
 const labs = files('labs', '.yaml').map((f) => ({ ...f, data: LabSchema.parse(parse(readFileSync(f.path, 'utf8'))) }));
+
+/** Every lab in both languages: a translation must play exactly like its original. */
+const labEntries = labs.flatMap((l) => {
+  const path = join(root, 'en', 'labs', l.module, `${l.slug}.yaml`);
+  const text = LabTextSchema.parse(parse(readFileSync(path, 'utf8')));
+  return [
+    [`${l.module}/${l.slug}`, l.data],
+    [`en/${l.module}/${l.slug}`, translateLab(l.data, text)],
+  ] as const;
+});
 
 describe('route', () => {
   it('has unique module ids and orders', () => {
@@ -129,7 +140,36 @@ describe('labs only ask for what was taught', () => {
   });
 });
 
-describe.each(labs.map((l) => [`${l.module}/${l.slug}`, l.data] as const))('lab %s', (_, lab) => {
+describe('English', () => {
+  const key = (f: { module: string; slug: string }) => `${f.module}/${f.slug}`;
+  const blocks = (text: string) => text.match(/^ *```[\s\S]*?^ *```$/gm) ?? [];
+  const count = (text: string, pattern: RegExp) => text.replace(/```[\s\S]*?```/g, '').match(pattern)?.length ?? 0;
+  const spanish = /[áéíóúñü¿¡«»]/i;
+
+  it('has every module, lesson and lab, and nothing else', () => {
+    const text = ModuleTextSchema.array().parse(parse(readFileSync(join(root, 'en', 'modules.yaml'), 'utf8')));
+    expect(text.map((m) => m.id)).toEqual(moduleIds);
+    expect(files('en/lessons', '.md').map(key)).toEqual(lessons.map(key));
+    expect(files('en/labs', '.yaml').map(key)).toEqual(labs.map(key));
+  });
+
+  it.each(files('en/lessons', '.md').map((f) => [key(f), f] as const))('follows the original in %s', (id, file) => {
+    const text = readFileSync(file.path, 'utf8');
+    const original = readFileSync(lessons.find((l) => key(l) === id)!.path, 'utf8');
+    LessonTextSchema.parse(frontMatter(text));
+    expect(text).not.toMatch(spanish);
+    for (const part of [/^## /gm, /^\|/gm, /^- /gm, /^\d+\. /gm])
+      expect(count(text, part), `${part}`).toBe(count(original, part));
+    const lines = (t: string) => blocks(t).map((b) => b.split('\n').length);
+    expect(lines(text)).toEqual(lines(original));
+  });
+
+  it.each(labEntries.filter((l) => l[0].startsWith('en/')))('leaves no Spanish in %s', (_, lab) => {
+    expect(JSON.stringify(lab)).not.toMatch(spanish);
+  });
+});
+
+describe.each(labEntries)('lab %s', (_, lab) => {
   const byId = (id: string) => lab.commands.find((c) => c.id === id)!;
 
   it('is solved by its own solution', () => {

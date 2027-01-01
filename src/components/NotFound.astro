@@ -1,0 +1,49 @@
+---
+import { UI, localize, type Lang } from '../i18n/ui';
+import Base from '../layouts/Base.astro';
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const t = UI[lang].missing;
+---
+
+<Base lang={lang} title={t.title} description={t.heading}>
+  <div class="wrap page">
+    <p class="eyebrow mono">404</p>
+    <h1>{t.heading}</h1>
+    <pre class="mono">$ ls <span data-path>/</span>
+ls: cannot access '<span data-path>/</span>': No such file or directory</pre>
+    <a class="btn" href={localize('/ruta/', lang)}>
+      {t.back}
+    </a>
+  </div>
+</Base>
+
+<script>
+  document.querySelectorAll('[data-path]').forEach((node) => {
+    node.textContent = location.pathname;
+  });
+</script>
+
+<style>
+  .page {
+    padding-top: 96px;
+    max-width: 760px;
+  }
+  h1 {
+    font-size: 40px;
+    margin-top: 14px;
+  }
+  pre {
+    margin: 28px 0;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    font-size: 13px;
+    color: var(--muted);
+    white-space: pre-wrap;
+  }
+</style>

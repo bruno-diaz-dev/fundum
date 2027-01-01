@@ -1,16 +1,19 @@
 ---
+import { UI, type Lang } from '../i18n/ui';
 import type { RouteModule } from '../lib/route';
 
 interface Props {
+  lang: Lang;
   route: RouteModule[];
   current?: string;
 }
-const { route, current } = Astro.props;
+const { lang, route, current } = Astro.props;
+const t = UI[lang].route;
 const pad = (n: number) => String(n).padStart(2, '0');
 ---
 
-<nav class="rail" aria-label="Módulos">
-  <p class="head">La ruta</p>
+<nav class="rail" aria-label={t.modules}>
+  <p class="head">{t.title}</p>
   <ol>
     {route.map((m) => {
       const label = (
@@ -29,7 +32,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
           ) : (
             <span class="soon">
               {label}
-              <small>pronto</small>
+              <small>{t.soon}</small>
             </span>
           )}
         </li>

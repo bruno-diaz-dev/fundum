@@ -1,10 +1,13 @@
 import { getCollection, type CollectionEntry } from 'astro:content';
+import { UI, localize, type Lang } from '../i18n/ui';
+import type { Lab } from '../schema/lab';
+import type { Lesson } from '../schema/lesson';
+import { translateLab } from '../schema/translation';
 
 export type Kind = 'lesson' | 'lab';
 
-export interface Item {
-  kind: Kind;
-  /** `linux/permisos`, also the progress key. */
+interface Common {
+  /** `linux/permisos`, also the progress key. It is the same in every language. */
   id: string;
   module: string;
   slug: string;
@@ -15,8 +18,18 @@ export interface Item {
   minutes: number;
   summary: string;
   href: string;
-  entry: CollectionEntry<'lessons'> | CollectionEntry<'labs'>;
 }
+export interface LessonItem extends Common {
+  kind: 'lesson';
+  lesson: Lesson;
+  /** The Markdown to render, in the language of the route. */
+  body: CollectionEntry<'lessons'> | CollectionEntry<'lessonsEn'>;
+}
+export interface LabItem extends Common {
+  kind: 'lab';
+  lab: Lab;
+}
+export type Item = LessonItem | LabItem;
 
 export interface RouteModule {
   id: string;
@@ -28,20 +41,31 @@ export interface RouteModule {
   minutes: number;
 }
 
-export const KIND_LABEL: Record<Kind, string> = { lesson: 'lección', lab: 'lab' };
-
-/** Modules in order, each with its lessons and labs in order. */
-export async function getRoute(): Promise<RouteModule[]> {
-  const [modules, lessons, labs] = await Promise.all([
+/** Modules in order, each with its lessons and labs in order. A missing translation fails the build. */
+export async function getRoute(lang: Lang): Promise<RouteModule[]> {
+  const [modules, lessons, labs, modulesEn, lessonsEn, labsEn] = await Promise.all([
     getCollection('modules'),
     getCollection('lessons'),
     getCollection('labs'),
+    getCollection('modulesEn'),
+    getCollection('lessonsEn'),
+    getCollection('labsEn'),
   ]);
 
-  const items = [...lessons.map((entry) => toItem('lesson', entry)), ...labs.map((entry) => toItem('lab', entry))];
+  const items: Item[] = [
+    ...lessons.map((entry): Item => {
+      const body = lang === 'en' ? translated(lessonsEn, entry.id) : entry;
+      const lesson = { ...entry.data, ...body.data };
+      return { kind: 'lesson', ...common(entry.id, lesson, lang), lesson, body };
+    }),
+    ...labs.map((entry): Item => {
+      const lab = lang === 'en' ? translateLab(entry.data, translated(labsEn, entry.id).data) : entry.data;
+      return { kind: 'lab', ...common(entry.id, lab, lang), lab };
+    }),
+  ];
 
   return modules
-    .map((m) => m.data)
+    .map((m) => (lang === 'en' ? { ...m.data, ...translated(modulesEn, m.id).data } : m.data))
     .sort((a, b) => a.order - b.order)
     .map((m) => {
       const own = items
@@ -50,34 +74,28 @@ export async function getRoute(): Promise<RouteModule[]> {
         .map((i) => ({ ...i, number: `${m.order}.${i.order}` }));
       return {
         ...m,
-        href: `/${m.id}/`,
+        href: localize(`/${m.id}/`, lang),
         items: own,
         minutes: own.reduce((sum, i) => sum + i.minutes, 0),
       };
     });
 }
 
-function toItem(kind: Kind, entry: CollectionEntry<'lessons'> | CollectionEntry<'labs'>): Item {
-  const [module, slug] = entry.id.split('/') as [string, string];
-  const { order, title, minutes, summary } = entry.data;
-  return {
-    kind,
-    id: entry.id,
-    module,
-    slug,
-    order,
-    number: '',
-    title,
-    minutes,
-    summary,
-    href: `/${module}/${slug}/`,
-    entry,
-  };
+function translated<T extends { id: string }>(entries: T[], id: string): T {
+  const entry = entries.find((e) => e.id === id);
+  if (!entry) throw new Error(`Falta la traducción al inglés de ${id} en src/content/en`);
+  return entry;
 }
 
-/** «unas 6 h» or «45 min». */
-export function duration(minutes: number): string {
+function common(id: string, data: Pick<Lesson, 'order' | 'title' | 'minutes' | 'summary'>, lang: Lang): Common {
+  const [module, slug] = id.split('/') as [string, string];
+  const { order, title, minutes, summary } = data;
+  return { id, module, slug, order, number: '', title, minutes, summary, href: localize(`/${module}/${slug}/`, lang) };
+}
+
+/** «unas 6,5 h», "about 6.5 h" or «45 min». */
+export function duration(minutes: number, lang: Lang): string {
   if (minutes < 60) return `${minutes} min`;
-  const hours = Math.round(minutes / 30) / 2;
-  return `unas ${String(hours).replace('.', ',')} h`;
+  const hours = String(Math.round(minutes / 30) / 2);
+  return `${UI[lang].route.about} ${lang === 'es' ? hours.replace('.', ',') : hours} h`;
 }

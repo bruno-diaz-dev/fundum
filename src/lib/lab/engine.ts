@@ -23,17 +23,6 @@ export interface LabState {
   solved: boolean;
 }
 
-export const UNHELPFUL = 'Ese comando no aporta en este caso. Prueba con algo que mire el recurso que está fallando.';
-
-export const PLACE =
-  'En este lab no te mueves de tu carpeta personal. Escribe la ruta completa en cada comando, por ejemplo «ls /var/log».';
-
-export const closeText = (tool: string) =>
-  `«${tool}» sí sirve en este caso, pero escrito así este lab no tiene una respuesta. Revisa los espacios, las opciones y la ruta o el servicio que le pasas.`;
-
-export const HELP =
-  'Escribe como en una terminal de verdad. Si te atoras, el modo guiado te muestra el comando de cada paso y el modo reto tiene pistas. «clear» limpia la pantalla.';
-
 export function initialState(): LabState {
   return { found: [], history: [], ran: [], unhelpful: 0, hints: 0, solved: false };
 }

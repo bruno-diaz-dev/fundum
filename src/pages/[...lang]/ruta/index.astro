@@ -1,22 +1,24 @@
 ---
-import Base from '../../layouts/Base.astro';
-import { duration, getRoute } from '../../lib/route';
+import Base from '../../../layouts/Base.astro';
+import { LANG_PATHS, UI, type Lang } from '../../../i18n/ui';
+import { duration, getRoute } from '../../../lib/route';
 
-const route = await getRoute();
+export const getStaticPaths = () => LANG_PATHS.map(({ lang, param }) => ({ params: { lang: param }, props: { lang } }));
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const t = UI[lang].route;
+const route = await getRoute(lang);
 const pad = (n: number) => String(n).padStart(2, '0');
 ---
 
-<Base
-  title="La ruta"
-  description="Los doce módulos de Fundum, de Linux a seguridad e incidentes, en el orden en que conviene aprenderlos."
-  current="ruta"
->
+<Base lang={lang} title={t.title} description={t.description} current="ruta">
   <div class="wrap page">
-    <p class="eyebrow">La ruta</p>
-    <h1>De Linux a Kubernetes, en orden.</h1>
-    <p class="lead">
-      Cada módulo se apoya en el anterior. Puedes saltar al que necesites, pero si empiezas desde cero, ve en orden.
-    </p>
+    <p class="eyebrow">{t.title}</p>
+    <h1>{t.heading}</h1>
+    <p class="lead">{t.lead}</p>
     <ol class="mods">
       {route.map((m) => (
         <li data-progress-module>
@@ -28,10 +30,10 @@ const pad = (n: number) => String(n).padStart(2, '0');
           {m.items.length ? (
             <span class="meta mono">
               <span data-progress-count={m.items.map((i) => i.id).join(' ')}>0/{m.items.length}</span> ·{' '}
-              {duration(m.minutes)}
+              {duration(m.minutes, lang)}
             </span>
           ) : (
-            <span class="meta mono soon">pronto</span>
+            <span class="meta mono soon">{t.soon}</span>
           )}
         </li>
       ))}
@@ -40,7 +42,7 @@ const pad = (n: number) => String(n).padStart(2, '0');
 </Base>
 
 <script>
-  import { paintProgress } from '../../scripts/progress';
+  import { paintProgress } from '../../../scripts/progress';
   paintProgress();
 </script>
 

@@ -1,27 +1,33 @@
 ---
 import { render } from 'astro:content';
-import Base from '../../layouts/Base.astro';
-import LabRunner from '../../components/LabRunner.astro';
-import { getRoute, type Item, type RouteModule } from '../../lib/route';
+import Base from '../../../layouts/Base.astro';
+import LabRunner from '../../../components/LabRunner.astro';
+import { LANG_PATHS, UI, type Lang } from '../../../i18n/ui';
+import { getRoute, type Item, type RouteModule } from '../../../lib/route';
 
 export async function getStaticPaths() {
-  const route = await getRoute();
-  return route.flatMap((module) =>
-    module.items.map((item, i) => ({
-      params: { module: module.id, slug: item.slug },
-      props: { module, item, next: module.items[i + 1] },
-    })),
-  );
+  const perLang = LANG_PATHS.map(async ({ lang, param }) => {
+    const route = await getRoute(lang);
+    return route.flatMap((module) =>
+      module.items.map((item, i) => ({
+        params: { lang: param, module: module.id, slug: item.slug },
+        props: { lang, module, item, next: module.items[i + 1] },
+      })),
+    );
+  });
+  return (await Promise.all(perLang)).flat();
 }
 
 interface Props {
+  lang: Lang;
   module: RouteModule;
   item: Item;
   next?: Item;
 }
-const { module, item, next } = Astro.props;
-const lesson = item.entry.collection === 'lessons' ? item.entry : undefined;
-const rendered = lesson ? await render(lesson) : undefined;
+const { lang, module, item, next } = Astro.props;
+const t = UI[lang].lesson;
+const lesson = item.kind === 'lesson' ? item.lesson : undefined;
+const rendered = item.kind === 'lesson' ? await render(item.body) : undefined;
 const outline = rendered?.headings.filter((h) => h.depth === 2) ?? [];
 
 /** `manpages.ubuntu.com · chmod.1` */
@@ -36,9 +42,9 @@ function sourceLabel(url: string): string {
 }
 ---
 
-<Base title={item.title} description={item.summary} current={item.kind === 'lab' ? 'labs' : 'ruta'}>
-  {item.entry.collection === 'labs' ? (
-    <LabRunner id={item.id} number={item.number} moduleTitle={module.title} lab={item.entry.data} />
+<Base lang={lang} title={item.title} description={item.summary} current={item.kind === 'lab' ? 'labs' : 'ruta'}>
+  {item.kind === 'lab' ? (
+    <LabRunner lang={lang} id={item.id} number={item.number} moduleTitle={module.title} lab={item.lab} />
   ) : (
     lesson &&
     rendered && (
@@ -49,27 +55,27 @@ function sourceLabel(url: string): string {
           </p>
           <h1>{item.title}</h1>
           <aside class="why">
-            <p class="eyebrow">Por qué importa</p>
-            <p>{lesson.data.why}</p>
+            <p class="eyebrow">{t.why}</p>
+            <p>{lesson.why}</p>
           </aside>
           <div class="prose">
             <rendered.Content />
           </div>
           <div class="end">
-            <button class="btn" type="button" data-mark-done={item.id}>
-              Marcar como leída
+            <button class="btn" type="button" data-mark-done={item.id} data-done-text={t.done}>
+              {t.markDone}
             </button>
             {next && (
               <a class="btn primary" href={next.href}>
-                Siguiente: {next.title}
+                {t.next} {next.title}
               </a>
             )}
           </div>
         </article>
         <aside class="side">
           {outline.length > 0 && (
-            <nav aria-label="En esta lección">
-              <p class="head">En esta lección</p>
+            <nav aria-label={t.outline}>
+              <p class="head">{t.outline}</p>
               <ul>
                 {outline.map((h) => (
                   <li>
@@ -79,15 +85,15 @@ function sourceLabel(url: string): string {
               </ul>
             </nav>
           )}
-          <p class="head">Probado con</p>
+          <p class="head">{t.tested}</p>
           <ul class="ver mono">
-            {lesson.data.testedWith.map((t) => (
+            {lesson.testedWith.map((t) => (
               <li>{t}</li>
             ))}
           </ul>
-          <p class="head">Fuentes</p>
+          <p class="head">{t.sources}</p>
           <ul class="src">
-            {lesson.data.sources.map((s) => (
+            {lesson.sources.map((s) => (
               <li>
                 <a href={s} rel="noopener">
                   {sourceLabel(s)}
@@ -102,13 +108,14 @@ function sourceLabel(url: string): string {
 </Base>
 
 <script>
-  import { doneIds, markDone } from '../../scripts/progress';
+  import { doneIds, markDone } from '../../../scripts/progress';
   const button = document.querySelector<HTMLButtonElement>('[data-mark-done]');
   if (button) {
     const id = button.dataset.markDone!;
+    const unread = button.textContent;
     const paint = () => {
       const done = doneIds().has(id);
-      button.textContent = done ? 'Leída ✓' : 'Marcar como leída';
+      button.textContent = done ? button.dataset.doneText! : unread;
       button.disabled = done;
     };
     button.addEventListener('click', () => {

@@ -1,29 +1,37 @@
 ---
-import Base from '../../layouts/Base.astro';
-import ItemList from '../../components/ItemList.astro';
-import RouteRail from '../../components/RouteRail.astro';
-import { duration, getRoute, type RouteModule } from '../../lib/route';
+import Base from '../../../layouts/Base.astro';
+import ItemList from '../../../components/ItemList.astro';
+import RouteRail from '../../../components/RouteRail.astro';
+import { LANG_PATHS, UI, type Lang } from '../../../i18n/ui';
+import { duration, getRoute, type RouteModule } from '../../../lib/route';
 
 export async function getStaticPaths() {
-  const route = await getRoute();
-  return route
-    .filter((m) => m.items.length > 0)
-    .map((module) => ({ params: { module: module.id }, props: { module, route } }));
+  const perLang = LANG_PATHS.map(async ({ lang, param }) => {
+    const route = await getRoute(lang);
+    return route
+      .filter((m) => m.items.length > 0)
+      .map((module) => ({ params: { lang: param, module: module.id }, props: { lang, module, route } }));
+  });
+  return (await Promise.all(perLang)).flat();
 }
 
 interface Props {
+  lang: Lang;
   module: RouteModule;
   route: RouteModule[];
 }
-const { module, route } = Astro.props;
+const { lang, module, route } = Astro.props;
+const t = UI[lang].route;
 const ids = module.items.map((i) => i.id).join(' ');
 ---
 
-<Base title={module.title} description={module.summary} current="ruta">
+<Base lang={lang} title={module.title} description={module.summary} current="ruta">
   <div class="layout">
-    <RouteRail route={route} current={module.id} />
+    <RouteRail lang={lang} route={route} current={module.id} />
     <div class="main" data-progress-module>
-      <p class="eyebrow">Módulo {String(module.order).padStart(2, '0')}</p>
+      <p class="eyebrow">
+        {t.module} {String(module.order).padStart(2, '0')}
+      </p>
       <h1>{module.title}</h1>
       <p class="lead">{module.summary}</p>
       <div class="prog mono">
@@ -31,16 +39,16 @@ const ids = module.items.map((i) => i.id).join(' ');
           <i data-progress-bar></i>
         </span>
         <span>
-          <span data-progress-count={ids}>0/{module.items.length}</span> · {duration(module.minutes)} en total
+          <span data-progress-count={ids}>0/{module.items.length}</span> · {duration(module.minutes, lang)} {t.total}
         </span>
       </div>
-      <ItemList items={module.items} />
+      <ItemList items={module.items} lang={lang} />
     </div>
   </div>
 </Base>
 
 <script>
-  import { paintProgress } from '../../scripts/progress';
+  import { paintProgress } from '../../../scripts/progress';
   paintProgress();
 </script>
 

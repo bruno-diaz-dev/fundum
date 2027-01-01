@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HELP, guideStep, initialState, openHint, run, type LabState } from '../src/lib/lab/engine';
+import { guideStep, initialState, openHint, run, type LabState } from '../src/lib/lab/engine';
 import { LabSchema, type Lab } from '../src/schema/lab';
 
 const lab: Lab = LabSchema.parse({
@@ -172,7 +172,6 @@ describe('lab engine', () => {
     expect(s.history).toEqual([]);
     expect(s.found).toEqual(['lleno']);
     expect(play('help').history).toEqual([{ kind: 'help', input: 'help' }]);
-    expect(HELP.length).toBeGreaterThan(20);
     expect(play('   ')).toEqual(initialState());
   });
 

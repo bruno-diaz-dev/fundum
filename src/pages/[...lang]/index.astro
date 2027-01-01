@@ -1,33 +1,38 @@
 ---
-import Base from '../layouts/Base.astro';
-import { getRoute } from '../lib/route';
+import Base from '../../layouts/Base.astro';
+import { LANG_PATHS, UI, localize, type Lang } from '../../i18n/ui';
+import { getRoute } from '../../lib/route';
 
-const route = await getRoute();
+export const getStaticPaths = () => LANG_PATHS.map(({ lang, param }) => ({ params: { lang: param }, props: { lang } }));
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const route = await getRoute(lang);
+const t = UI[lang].home;
 const first = route.find((m) => m.items.length > 0)!;
 ---
 
-<Base description="Una ruta guiada de DevOps que empieza en Linux, explica el porqué de cada comando y termina cada tema en un lab.">
+<Base lang={lang} description={t.description}>
   <section class="wrap hero">
     <div>
-      <p class="eyebrow">DevOps desde la base</p>
-      <h1>Aprende a operar sistemas reales, un porqué a la vez.</h1>
-      <p class="lead">
-        Una ruta guiada que empieza en Linux y llega a Kubernetes. Cada comando viene con su explicación, y cada tema
-        termina en un lab donde tú encuentras la falla.
-      </p>
+      <p class="eyebrow">{t.eyebrow}</p>
+      <h1>{t.heading}</h1>
+      <p class="lead">{t.lead}</p>
       <div class="cta">
         <a class="btn primary" href={first.items[0]!.href}>
-          Empezar por {first.title}
+          {t.start} {first.title}
         </a>
-        <a class="btn" href="/ruta/">
-          Ver la ruta
+        <a class="btn" href={localize('/ruta/', lang)}>
+          {t.see}
         </a>
-        <span class="note mono">gratis · en español · sin cuenta</span>
+        <span class="note mono">{t.note}</span>
       </div>
     </div>
     <figure class="sample">
       <div class="term">
-        <div class="bar mono">lab · el disco lleno</div>
+        <div class="bar mono">{t.sample}</div>
         <pre><span class="p">$</span> systemctl status jobrunner
 <span class="o">     Active: </span><span class="bad">failed</span><span class="o"> (Result: exit-code)</span>
 <span class="o">     OSError: [Errno 28] No space left on device</span>
@@ -37,28 +42,34 @@ const first = route.find((m) => m.items.length > 0)!;
 /dev/root        48G   48G     0 <span class="bad">100%</span> /</pre>
       </div>
       <figcaption>
-        El error dice qué pasó y <code>df</code> dice cuánto. El siguiente paso es saber <b>quién</b> ocupa el disco.
+        {lang === 'es' ? (
+          <>
+            El error dice qué pasó y <code>df</code> dice cuánto. El siguiente paso es saber <b>quién</b> ocupa el
+            disco.
+          </>
+        ) : (
+          <>
+            The error says what happened and <code>df</code> says how much. The next step is finding out <b>who</b> is
+            using the disk.
+          </>
+        )}
       </figcaption>
     </figure>
   </section>
 
-  <section class="wrap three" aria-label="Cómo se aprende aquí">
-    <div>
-      <h2>Primero el porqué</h2>
-      <p>Lecciones cortas que explican qué resuelve cada herramienta antes de enseñarte a usarla.</p>
-    </div>
-    <div>
-      <h2>Después lo rompes</h2>
-      <p>Labs en una terminal simulada con fallas reales, con una guía paso a paso o como reto, solo con pistas.</p>
-    </div>
-    <div>
-      <h2>Al final lo fijas</h2>
-      <p>Cada módulo cierra con un reto que junta todo lo que viste, para que se quede en las manos.</p>
-    </div>
+  <section class="wrap three" aria-label={t.how}>
+    {t.steps.map((s) => (
+      <div>
+        <h2>{s.title}</h2>
+        <p>{s.text}</p>
+      </div>
+    ))}
   </section>
 
-  <section class="wrap modules" aria-label="Módulos de la ruta">
-    <span class="mono">{route.length} módulos</span>
+  <section class="wrap modules" aria-label={t.modules}>
+    <span class="mono">
+      {route.length} {t.count}
+    </span>
     {route.map((m) => (m.items.length ? <a href={m.href}>{m.title}</a> : <span>{m.title}</span>))}
   </section>
 </Base>

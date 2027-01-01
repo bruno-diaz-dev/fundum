@@ -1,0 +1,179 @@
+title: The service that won't start
+summary: A service that didn't come back after maintenance, and one failure that hides another.
+scenario: Last night support stopped the reportes service on vm-jobs-01, the one that generates reports, to do maintenance on the server. When they tried to bring it up, it wouldn't start. Find out why, fix it without giving it more permissions than it needs and leave it working.
+# What the made-up program prints, and the names it uses. Everything else in the outputs is already in English.
+outputText:
+  configuración cargada, salida en: configuration loaded, output in
+  Generador de reportes: Report generator
+  reportes pendientes: pending reports
+  arrancando: starting
+  PENDIENTES: PENDING
+  SALIDA: OUTPUT
+  /reportes/pendientes.json: /reportes/pending.json
+  /reportes/salida: /reportes/output
+findings:
+  primer-error:
+    prompt: What the program said before going down
+    text: reportes can't read its configuration, /etc/reportes/reportes.conf.
+    question: What did the program say before going down?
+    help: Start with the status of the service. If only systemd speaks there, look in the journal for the first error line the program, run.sh, wrote.
+  grupo-mal:
+    prompt: Why it couldn't do what it was trying to do
+    text: reportes.conf belongs to root and to the root group, so the user reportes is left without access.
+    question: Why can't it read that file?
+    help: See who owns the file and what each one can do. The service runs as the user reportes, so look for the permissions that apply to that user.
+  config-legible:
+    prompt: Give the service only the access it needs
+    text: The file's group is now reportes, and the service can read it without opening it to everyone else.
+    question: How do you give it access without opening it to everyone?
+    help: The group already has read permission, but it is the wrong group. Change it to the service's and leave root as the owner.
+  segundo-error:
+    prompt: What happens when you try again
+    text: The service now reads its configuration, but fails because it can't find jq.
+    question: Does it start now?
+    help: Restart it and don't trust its silence. Read its last lines again and compare the error with the previous one.
+  por-que-falta:
+    prompt: What changed on the server during the maintenance
+    text: When yq was removed, apt autoremove also took jq, which reportes was using without apt knowing.
+    question: Why is something missing that used to be there?
+    help: apt writes down what it installs and removes in /var/log/apt/history.log. Look for what happened to jq on the night of the maintenance.
+  jq-instalado:
+    prompt: Give back what it is missing
+    text: jq is installed by name, so autoremove won't remove it anymore.
+    question: How do you give back what it is missing?
+    help: Install jq by name. That way apt knows someone wants it and doesn't treat it as a leftover dependency.
+  servicio-arriba:
+    prompt: Get the service working again
+    text: reportes started again and is counting the pending reports.
+    question: How does the service get back to work?
+    help: It can read its configuration now and it has jq. Restart it and then check with status that it stays up.
+commands:
+  status-up:
+    why: It is active and no longer restarts on its own. In the last lines the program itself says it loaded its configuration and counted the pending reports.
+  status-second:
+    why: The code changed from 1 to 127, so this is a different failure. The program read its configuration and went down further along, on line 7.
+  status:
+    why: It has been down since 02:14, but the cause is not here. "Repeated too quickly" only says systemd got tired of trying. What the program said is further back, in the journal.
+  journal-up-n20:
+    why: &up At the end is the good start, with the configuration loaded and the reports counted. What comes before is the story of the two failures.
+  journal-second-n20:
+    why: &second It loads the configuration now, so the first fix worked. Now it stops on line 7 because it can't find the program jq.
+  journal-n20:
+    why: &first Look for the first error and who says it. systemd only knows that the process ended. The program, run.sh, says it could not read its configuration file.
+  journal-up-n10:
+    why: *up
+  journal-second-n10:
+    why: *second
+  journal-n10:
+    why: *first
+  journal-up:
+    why: *up
+  journal-second:
+    why: The failures at 02:14 are the earlier ones. Look at the ones at 07:46. It loads the configuration now and stops because it can't find the program jq.
+  journal:
+    why: *first
+  journal-near-up:
+    why: *up
+  journal-near-second:
+    why: Only what happened since your restart. It loads the configuration now and stops because it can't find the program jq.
+  journal-near:
+    why: There is nothing because the service went down at 02:14, more than five hours ago. Getting nothing doesn't mean there are no logs, it means your filter starts after the problem.
+  journal-err-second:
+    why: &err Only systemd's complaint shows up. The program doesn't tell the journal how serious its lines are, so its error was stored as normal information and this filter hides it. Drop -p err.
+  journal-err:
+    why: *err
+  is-active:
+    why: It confirms in one word whether the service is up. To know why it isn't, you have to read what it said.
+  is-enabled:
+    why: It is enabled, so it would start on its own when the server reboots. That is not the problem, the problem is that it starts and goes down.
+  unit:
+    why: The unit says what it runs and as which user. Notice User=reportes, because what matters is what that user can read, not you or root.
+  script:
+    why: This is the whole program. Errors give the line number, so you can see what it was trying to do when it went down.
+  by-hand-ok:
+    why: It runs all the way now. Here it was stopped with Ctrl+C, because by hand it stays working in your terminal. The one that should keep it up is systemd.
+  by-hand-second:
+    why: Running it by hand as the service's own user shows the error without waiting for systemd. It loads the configuration now, but can't find the program jq.
+  by-hand:
+    why: Running it by hand as the service's own user shows the error without searching the logs. It can't read its configuration file.
+  ls-conf-fixed:
+    why: &fixed Now the group is reportes, and the group can read. root is still the owner and everyone else still has no access.
+  ls-conf:
+    why: &owner The owner is root and the group is root too. The user reportes is neither of the two, so it gets the last three permissions, which are empty.
+    blockedWhy: &tooSoon You don't know yet whether this file has anything to do with it. First find out what the service said before going down and then look at it again.
+  ls-dir-fixed:
+    why: *fixed
+  ls-dir:
+    why: *owner
+    blockedWhy: *tooSoon
+  ls-plain:
+    why: The file exists, so it is not missing. To see who owns it and who can read it, add -l.
+  ls-opt:
+    why: The program is in its place and everyone can run it. If they couldn't, status would show 203/EXEC.
+  conf-sudo:
+    why: The content is fine, what fails is who can read it. It holds a password, and that is why it must not be open to everyone.
+  conf:
+    why: You can't read it either, but that doesn't matter. The question is whether the user the service runs as can.
+  as-user:
+    why: It is the best test for a permissions problem, doing the same thing as the service with its same user.
+  id:
+    why: The service runs as this user, and it is only in its own group, which is also called reportes.
+  owner-package:
+    why: No package installed it, so a person put it there. Its date with ls -l, 02:12, falls right in the middle of the maintenance.
+  chown:
+    why: The group already had read permission, it was just the wrong group. This way the service can read its configuration, can't change it and nobody else sees it.
+    blockedWhy: The lab doesn't apply it yet. Before changing permissions, find out which file the service can't read and look at how it is today with ls -l.
+  chown-nosudo:
+    why: &chgrp The file belongs to root, so changing its group asks for privileges. Put sudo in front.
+  chgrp-nosudo:
+    why: *chgrp
+  chmod-open:
+    why: The lab doesn't apply it. The service would start, but any user on the server could read the password this file holds. The permissions are fine, what is wrong is which group it belongs to.
+  chown-owner:
+    why: The lab doesn't apply it. It would work, but the service would own its configuration and could modify it. Reading it is enough, so leave root as the owner and change only the group.
+  usermod-root:
+    why: The lab doesn't apply it. It would work, but it would give the service access to everything the root group can read. Fixing the file is safer than giving the user more power.
+  restart-final:
+    why: It prints nothing, just like when it was failing. Check with systemctl status that it really stays up.
+  restart-retry:
+    why: It didn't complain, but that only means systemd created the process. Ask again how it is and what it said.
+    blockedWhy: It didn't complain, but it went down again right away, because the cause is still there. Restarting doesn't fix what you haven't found.
+  restart-nosudo:
+    why: Starting or stopping a service changes the system, so it asks for privileges. Put sudo in front.
+  which-jq:
+    why: which says where a program is. If it prints nothing, it is not installed.
+  jq-version:
+    why: jq reads and processes JSON files. The program uses it on line 7 to count the pending reports.
+  dpkg-jq:
+    why: dpkg knows what is installed, but not when something that is gone went away. That is what apt's history is for.
+  policy-jq:
+    why: It says whether it is installed, which version you would get and where it would come from.
+  history:
+    why: &history Support removed yq, and then autoremove took what had arrived as a dependency of yq. jq was among it. To apt it was a leftover, because nobody told it that reportes was using it.
+    blockedWhy: &note Take note of what changed during the maintenance. They removed yq, and autoremove took eight more packages. Nothing says yet that reportes uses any of them, so come back here when the service tells you what it is missing.
+  history-jq:
+    why: *history
+    blockedWhy: *note
+  history-commands:
+    why: Here are the commands from the maintenance. autoremove doesn't say what it took, so open the whole file for that.
+  ls-apt:
+    why: history.log is the history of what apt installed, updated and removed.
+  install-again:
+    why: It is already installed. What's left is for the service to try again.
+  install-yes:
+    why: &install Since you asked for it by name, apt no longer sees it as a leftover dependency, and autoremove won't take it again.
+    blockedWhy: &notYet The lab doesn't apply it yet. Nothing has told you that reportes is missing jq, and changing things without knowing why makes it harder to know what fixed it.
+  install:
+    why: *install
+    blockedWhy: *notYet
+  install-nosudo:
+    why: Installing writes to system folders, so it asks for privileges. The clue is at the end, are you root.
+  install-sim:
+    why: With -s you see what it would do without doing it. It would install jq and the two libraries it needs, and remove nothing.
+  install-yq:
+    why: The lab doesn't apply it. It would bring jq back, but as a dependency, and the next autoremove could take it again. Install by name what the service uses.
+hints:
+  - status tells you it is down, not why. When systemd stops trying, what the program said is further back, in its journal.
+  - Compare the owner and group of what it can't read with the user named in the unit. After fixing it read the logs again, because one failure can hide another.
+  - If a program that used to be there is missing, something removed it. apt keeps in /var/log/apt/history.log what it did and at what time.
+shortPath: journalctl -u has what status no longer shows, that the program can't read its configuration. ls -l says why, the file ended up in the root group, and changing the group fixes it without opening the password to anyone. After the restart another failure appears that the first one was hiding, jq is missing. apt's history tells that it left with autoremove, and asking for it by name keeps it from happening again. After each fix, read the error again. If it changed, you made progress.

@@ -1,0 +1,47 @@
+---
+import Base from '../../../layouts/Base.astro';
+import ItemList from '../../../components/ItemList.astro';
+import { LANG_PATHS, UI, type Lang } from '../../../i18n/ui';
+import { getRoute } from '../../../lib/route';
+
+export const getStaticPaths = () => LANG_PATHS.map(({ lang, param }) => ({ params: { lang: param }, props: { lang } }));
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const t = UI[lang];
+const route = await getRoute(lang);
+const labs = route.flatMap((m) => m.items.filter((i) => i.kind === 'lab'));
+---
+
+<Base lang={lang} title={t.nav.labs} description={t.labs.description} current="labs">
+  <div class="wrap page">
+    <p class="eyebrow">{t.nav.labs}</p>
+    <h1>{t.labs.heading}</h1>
+    <p class="lead">{t.labs.lead}</p>
+    <ItemList items={labs} lang={lang} />
+  </div>
+</Base>
+
+<script>
+  import { paintProgress } from '../../../scripts/progress';
+  paintProgress();
+</script>
+
+<style>
+  .page {
+    padding-top: 64px;
+    max-width: 900px;
+  }
+  h1 {
+    font-size: 44px;
+    margin-top: 14px;
+  }
+  .lead {
+    color: var(--muted);
+    font-size: 17px;
+    margin-top: 16px;
+    max-width: var(--measure);
+  }
+</style>

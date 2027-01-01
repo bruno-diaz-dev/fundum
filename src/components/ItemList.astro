@@ -1,10 +1,12 @@
 ---
-import { KIND_LABEL, type Item } from '../lib/route';
+import { UI, type Lang } from '../i18n/ui';
+import type { Item } from '../lib/route';
 
 interface Props {
   items: Item[];
+  lang: Lang;
 }
-const { items } = Astro.props;
+const { items, lang } = Astro.props;
 ---
 
 <ol class="items">
@@ -16,7 +18,7 @@ const { items } = Astro.props;
           {i.title}
           <small>{i.summary}</small>
         </span>
-        <span class="k mono">{KIND_LABEL[i.kind]}</span>
+        <span class="k mono">{UI[lang].kind[i.kind]}</span>
         <span class="m mono">{i.minutes} min</span>
         <span class="s mono" aria-hidden="true">
           ✓

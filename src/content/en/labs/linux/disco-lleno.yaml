@@ -1,0 +1,99 @@
+title: The full disk
+summary: A service that won't stay up, and the most common cause of all.
+scenario: The VM vm-jobs-01 stopped processing jobs early this morning and the jobrunner service won't stay up. Find out why, free the space without losing control of the service and bring it back up.
+findings:
+  errno-28:
+    prompt: What the service itself says about why it goes down
+    text: jobrunner fails with Errno 28, there is no space left on the disk.
+    question: Why won't the service stay up?
+    help: The service is called jobrunner. Ask systemd for its status and read the last lines, which are what it said before going down.
+  disco-al-100:
+    prompt: How much space is left and on which disk
+    text: The root disk (/) is at 100%.
+    question: Which disk ran out of space?
+    help: Measure how much is left on each disk and look for the one at 100%. The last column says in which folder its files start.
+  culpable:
+    prompt: Which folder is eating up the disk
+    text: /var/log/jobrunner takes up 38 GB.
+    question: Which folder is eating up the disk?
+    help: The full disk starts at /. Measure its folders with du, go into the largest one and repeat until you find the culprit. Use sudo so it doesn't skip any.
+  sin-rotacion:
+    prompt: Why that file grew without limit
+    text: There is no logrotate rule for jobrunner, so its log is never rotated.
+    question: Why did it grow without limit?
+    help: Logs are rotated so they don't grow forever, and each program's rule is in /etc/logrotate.d. See whether jobrunner has its own.
+  espacio-libre:
+    prompt: Free space without deleting a file the service has open
+    text: You emptied the log with truncate and the disk went down to 21%.
+    question: How do you free the space without deleting the file?
+    help: See which file is in /var/log/jobrunner and leave it at zero bytes instead of deleting it. If the command prints nothing, it went well.
+  servicio-arriba:
+    prompt: Get the service processing jobs again
+    text: jobrunner started again and is active.
+    question: How does the service get back to work?
+    help: There is space now, so jobrunner can write again. Restart it and then check its status, because restart doesn't warn you if it goes down again.
+commands:
+  status:
+    why: systemd keeps the state of each service and its latest log lines. It is the first place to look when a service won't stay up.
+  journal:
+    why: journalctl shows a service's full history, not just the last lines. It helps you see since when it fails and what happened before.
+  df-root:
+    why: Given a path, df shows only the disk where that folder lives. Look at the last column, Mounted on. The disk is called /dev/root, but you find its files in /.
+  df:
+    why: df says how much space is left on each file system. The -h option shows sizes in K, M and G instead of blocks.
+  du-device:
+    why: /dev/root is the name of the disk, not a folder. du measures folders, so it needs what df shows in the Mounted on column. For this disk it is /.
+  du-device-glob:
+    why: /dev/root is the name of the disk, not a folder, so there is nothing inside to measure. Its files are in the path df shows under Mounted on, which is /.
+  du-no-space:
+    why: There is a space missing between -sh and the path, so du read the path as if it were more options. Also, /dev/root is the name of the disk. The folder it needs is the one under Mounted on.
+  du-here:
+    why: Without a path, du measures the folder you are in, which is your home folder, and lists each subfolder in KB. The problem is not there. Tell it which folder to measure, starting at the root.
+  du-here-total:
+    why: Without a path, du measures the folder you are in, which is your home folder. It is 44K, so the problem is somewhere else. Tell it which folder to measure, starting at the root.
+  du-total:
+    why: This is the total of the whole system, and df already told you that. To find out who is using it, ask for the size of each folder with a * at the end of the path.
+  du-var-total:
+    why: It confirms /var is the big one, but doesn't say what is inside. Add /* to see each of its folders.
+  du-log-total:
+    why: Logs are almost everything /var takes up. Add /* to see which one it is.
+  du-jobrunner:
+    why: The jobrunner log folder takes up almost the whole disk. What's left is finding out why it grew so much.
+  du-root-nosudo:
+    why: Without sudo, du warns about each folder it can't read and leaves it out of the total, so it hides exactly the one you are after. Here you see only some of those warnings. Put sudo in front.
+  du-var-nosudo:
+    why: Without sudo, du warns about each folder it can't read and leaves it out of the total, so it hides exactly the one you are after. Here you see only some of those warnings. Put sudo in front.
+  du-root:
+    why: du measures how much each folder takes up. Starting at the root tells you which branch to search; here almost everything is in /var.
+  du-var:
+    why: You go down one level and the big folder shows up again. Almost always, when /var grows suddenly, the culprit is a log.
+  du-log-sorted:
+    why: With sort -h the list is sorted by size and the largest ends up at the bottom, right above the prompt.
+  du-log:
+    why: du -sh sums up each folder in one line. With sudo it can enter folders your user can't read, so it doesn't skip any.
+  du-nosudo:
+    why: Without sudo, du can't enter other users' folders and skips exactly the ones you care about. To measure the whole disk, put sudo in front.
+  ls-log:
+    why: ls says what is in the folder, but not how much it takes up. You can already see that jobrunner has its own log folder. To measure them use du.
+  ls-jobrunner:
+    why: ls -lh shows each file with its size and its owner. Here it is a single 38 GB file, written by the user jobs.
+  ls-jobrunner-nosudo:
+    why: The folder belongs to the user jobs and doesn't let other users in. It is the same reason du skipped it. Put sudo in front.
+  logrotate-rule:
+    why: logrotate is the program that renames, compresses and deletes old logs. Each service leaves its rule in /etc/logrotate.d; without a rule, its log grows forever.
+  logrotate-dir:
+    why: Here are the rotation rules of each service. There is one for apt, dpkg and rsyslog, but none for jobrunner.
+  truncate:
+    why: truncate leaves the file at zero bytes without deleting it. If you used rm, the name would disappear but the space would not be freed while a process still has the file open.
+  truncate-nosudo:
+    why: The file belongs to the user jobs and only its owner can write to it. To empty it you need sudo.
+  restart:
+    why: With free space the service can write again, so it starts. Check with systemctl status that it stays up.
+    blockedWhy: A quiet restart doesn't mean the service is still up. systemd only confirms that it created the process, and jobrunner went down again right away because the cause is still there. Find it before restarting.
+  restart-nosudo:
+    why: Starting or stopping a service changes the system, so it asks for privileges. Put sudo in front.
+hints:
+  - Before guessing, ask the service itself why it goes down. systemd keeps its state and its latest messages.
+  - The error talks about space. First measure how much is left on each disk and then look for the folder using it, from the general to the particular.
+  - A log nobody rotates grows forever. To free space without fighting the process that has it open, empty it instead of deleting it, and then bring the service up.
+shortPath: systemctl status says what is going on, Errno 28. df -h says how much space is left and du -sh who is using it. With the culprit in front of you, the question is why it grew, and the answer is that there was no rule in /etc/logrotate.d. truncate -s 0 frees the space even though the process has the file open, which rm would not do. The lasting fix is still pending, adding the logrotate rule so it doesn't happen again.

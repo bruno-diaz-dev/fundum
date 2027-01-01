@@ -1,6 +1,6 @@
 # Fundum
 
-A guided DevOps learning path in Spanish, from Linux to Kubernetes. Every lesson explains **why** a tool exists before
+A guided DevOps learning path in Spanish and English, from Linux to Kubernetes. Every lesson explains **why** a tool exists before
 showing how to use it, and every topic ends in a lab: a simulated terminal with a real failure to find, and hints that
 point the way without giving the command.
 
@@ -13,7 +13,10 @@ point the way without giving the command.
   be taken by another command, whose finding nothing reveals, or whose solution does not solve it, fails the build.
 - **The lab engine** in `src/lib/lab/engine.ts` is pure TypeScript with no DOM: it takes a lab, a state and an input, and
   returns the next state. The page and the tests use the same engine.
-- **Progress** is stored only in the browser (`localStorage`). There are no accounts, no analytics and no backend.
+- **Languages**: Spanish is the original and lives at the root; English lives under `/en/` with the same slugs. One click
+  in the top bar switches, stays on the same page and is remembered (`fundum:lang`), so every later link opens in that
+  language. Interface text is in `src/i18n/ui.ts`.
+- **Progress** is stored only in the browser (`localStorage`), and is the same in both languages. There are no accounts, no analytics and no backend.
 
 ## Development
 
@@ -25,6 +28,17 @@ npm run verify     # formatting, types and schemas, tests, build
 
 `npm test` runs the engine tests and, for every lab, replays its solution, runs each command's example and checks that
 unrelated commands get the "unhelpful" answer.
+
+## Translating
+
+Every module, lesson and lab needs its English text in `src/content/en/`, under the same path. A missing one fails the
+build and the tests.
+
+- A translation holds **only text**. Order, minutes, versions and sources come from the Spanish file.
+- A lesson keeps the same sections, lists, tables and code blocks, line by line. Names made up for an example, such as
+  `practica`, are translated; real output is not.
+- A lab lists the text of each finding and command by id. Commands and outputs are never copied: what a made-up program
+  prints in Spanish is replaced through `outputText`.
 
 ## Writing a lab
 

@@ -1,0 +1,36 @@
+- id: linux
+  title: Linux
+  summary: Almost everything you will operate runs on Linux, from servers and containers to Kubernetes nodes. Here you learn to move around, to read what the system tells you and to find out why something stopped working.
+- id: bash
+  title: Bash and text
+  summary: Half of operations work is reading and transforming text, such as logs, command output and configuration files. Here you join small commands with pipes and write your first scripts.
+- id: redes
+  title: Networking
+  summary: When something "won't connect", it is almost always DNS, a closed port or a wrong route. Here you learn to follow a request from your machine to the server and to tell at which hop it gets lost.
+- id: git
+  title: Git
+  summary: Everything you deploy starts as a change in a repository. Here you understand how Git stores history, how to work with branches without fear and how to undo a mistake.
+- id: contenedores
+  title: Containers
+  summary: A container packages an application with everything it needs to run the same way anywhere. Here you build images, understand their layers and debug a container that won't start.
+- id: ci-cd
+  title: CI/CD
+  summary: Continuous integration and delivery turn every change into something tested and ready to deploy with no manual steps. Here you build a pipeline and learn to read why it failed.
+- id: nube
+  title: Cloud (Azure)
+  summary: The cloud rents you compute, network and storage through an API. Here you meet Azure's basic building blocks, its identities and permissions, and how to avoid leaving anything exposed by accident.
+- id: terraform
+  title: Terraform
+  summary: Describing infrastructure as code means it can be reviewed, repeated and versioned. Here you write your first modules, understand state and learn to read a plan before applying it.
+- id: kubernetes
+  title: Kubernetes
+  summary: Kubernetes keeps your containers running the way you describe them, even when nodes or processes fail. Here you deploy an application and debug the errors you will see in your first year.
+- id: gitops
+  title: GitOps
+  summary: With GitOps, the repository is the truth and an agent makes the cluster match it. Here you meet Helm, Kustomize and Argo CD, and learn how to promote a change between environments.
+- id: observabilidad
+  title: Observability
+  summary: You can't fix what you can't see. Here you work with metrics, logs and traces, and learn to write alerts that report real problems without waking you up for noise.
+- id: seguridad
+  title: Security and incidents
+  summary: Here you bring everything together to protect what you operate and to respond when something breaks, from the first alert to the postmortem.

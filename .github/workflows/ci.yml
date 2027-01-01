@@ -68,4 +68,6 @@ jobs:
           check / 200
           check /ruta/ 200
           check /linux/disco-lleno/ 200
+          check /en/linux/disco-lleno/ 200
           check /no-existe/ 404
+          check /en/no-existe/ 404

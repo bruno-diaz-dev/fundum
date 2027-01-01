@@ -1,0 +1,96 @@
+---
+import Base from '../../layouts/Base.astro';
+import { LANG_PATHS, UI, type Lang } from '../../i18n/ui';
+
+export const getStaticPaths = () => LANG_PATHS.map(({ lang, param }) => ({ params: { lang: param }, props: { lang } }));
+
+interface Props {
+  lang: Lang;
+}
+const { lang } = Astro.props;
+const t = UI[lang];
+---
+
+<Base lang={lang} title={t.nav.about} description={t.about.description} current="acerca">
+  <article class="wrap page">
+    <p class="eyebrow">{t.nav.about}</p>
+    <h1>{t.about.heading}</h1>
+    <div class="prose">
+      {lang === 'es' ? (
+        <>
+          <p>
+            Fundum viene del latín <em>fundus</em>, el fondo o la base. La idea es simple: entender por qué existe cada
+            herramienta antes de aprender a usarla, y practicar con fallas reales en lugar de tutoriales que siempre
+            salen bien.
+          </p>
+          <h2>Cómo está hecho el contenido</h2>
+          <ul>
+            <li>Cada lección dice contra qué versiones se escribió y en qué documentación oficial se apoya.</li>
+            <li>Cada comando de un lab trae su explicación. Si falta, la página no se publica.</li>
+            <li>
+              Cada lab tiene una solución que las pruebas recorren antes de publicar, junto con caminos equivocados.
+            </li>
+            <li>Todo está en español y en inglés. Una lección sin su traducción no se publica.</li>
+          </ul>
+          <h2>Tu progreso</h2>
+          <p>
+            Se guarda solo en este navegador y es el mismo en los dos idiomas. No hay cuentas, no se manda nada a ningún
+            servidor y no hay analítica. Si borras los datos del sitio, el progreso se borra con ellos.
+          </p>
+          <h2>Licencia</h2>
+          <p>El código es MIT y el contenido es CC BY-SA 4.0: puedes usarlo y compartirlo citando la fuente.</p>
+        </>
+      ) : (
+        <>
+          <p>
+            Fundum comes from the Latin <em>fundus</em>, the bottom or the base. The idea is simple: understand why each
+            tool exists before learning to use it, and practice with real failures instead of tutorials that always go
+            well.
+          </p>
+          <h2>How the content is made</h2>
+          <ul>
+            <li>
+              Every lesson says which versions it was written against and which official documentation it relies on.
+            </li>
+            <li>Every command in a lab comes with its explanation. If one is missing, the page is not published.</li>
+            <li>Every lab has a solution that the tests walk through before publishing, along with wrong turns.</li>
+            <li>Everything is in Spanish and in English. A lesson without its translation is not published.</li>
+          </ul>
+          <h2>Your progress</h2>
+          <p>
+            It is stored only in this browser, and it is the same in both languages. There are no accounts, nothing is
+            sent to any server and there are no analytics. If you delete the site's data, your progress goes with it.
+          </p>
+          <h2>License</h2>
+          <p>The code is MIT and the content is CC BY-SA 4.0: you can use it and share it by citing the source.</p>
+        </>
+      )}
+    </div>
+  </article>
+</Base>
+
+<style>
+  .page {
+    padding-top: 64px;
+    max-width: 760px;
+  }
+  h1 {
+    font-size: 40px;
+    margin-top: 14px;
+  }
+  .prose {
+    font-size: 17px;
+    line-height: 1.72;
+  }
+  .prose h2 {
+    font-size: 22px;
+    margin-top: 40px;
+  }
+  .prose p,
+  .prose ul {
+    margin-top: 16px;
+  }
+  .prose li + li {
+    margin-top: 6px;
+  }
+</style>

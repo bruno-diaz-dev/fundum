@@ -1,13 +1,16 @@
 ---
+import { UI, type Lang } from '../i18n/ui';
 import type { Lab } from '../schema/lab';
 
 interface Props {
+  lang: Lang;
   id: string;
   number: string;
   moduleTitle: string;
   lab: Lab;
 }
-const { id, number, moduleTitle, lab } = Astro.props;
+const { lang, id, number, moduleTitle, lab } = Astro.props;
+const t = UI[lang].lab;
 const [user] = lab.host.split('@');
 ---
 
@@ -21,18 +24,18 @@ const [user] = lab.host.split('@');
       <p class="scenario">{lab.scenario}</p>
     </div>
 
-    <div class="mode" role="group" aria-label="Modo del lab">
+    <div class="mode" role="group" aria-label={t.mode}>
       <button type="button" data-set-mode="guided" aria-pressed={lab.opensIn === 'guided'}>
-        Guiado
+        {t.guided}
       </button>
       <button type="button" data-set-mode="challenge" aria-pressed={lab.opensIn === 'challenge'}>
-        Reto
+        {t.challenge}
       </button>
     </div>
 
     <section class="step" aria-live="polite" data-step>
       <p class="eyebrow">
-        Paso <span data-step-number>1</span> de {lab.findings.length}
+        {t.step} <span data-step-number>1</span> {t.of} {lab.findings.length}
       </p>
       <h2 class="question" data-question>
         {lab.findings[0]!.guide.question}
@@ -41,7 +44,7 @@ const [user] = lab.host.split('@');
         {lab.findings[0]!.guide.help}
       </p>
       <button class="show" type="button" data-show>
-        Ver el comando
+        {t.show}
       </button>
       <code class="answer" data-answer hidden />
     </section>
@@ -50,9 +53,9 @@ const [user] = lab.host.split('@');
   <div class="known">
     <section class="found-list" aria-labelledby="hallazgos">
       <h2 id="hallazgos">
-        <span class="in-guided">Lo que ya sabes</span>
+        <span class="in-guided">{t.known}</span>
         <span class="in-challenge">
-          Hallazgos · <span data-found-count>0</span> de {lab.findings.length}
+          {t.findings} · <span data-found-count>0</span> {t.of} {lab.findings.length}
         </span>
       </h2>
       <ul class="findings">
@@ -67,13 +70,13 @@ const [user] = lab.host.split('@');
     </section>
 
     <section class="in-challenge" aria-labelledby="pistas">
-      <h2 id="pistas">Pistas</h2>
+      <h2 id="pistas">{t.hints}</h2>
       <ol class="hints">
         {lab.hints.map((h, i) => (
           <li data-hint={i}>
             <button type="button" data-open-hint>
-              Pista {i + 1}
-              <span class="mono">abrir</span>
+              {t.hint} {i + 1}
+              <span class="mono">{t.open}</span>
             </button>
             <p>{h}</p>
           </li>
@@ -82,16 +85,16 @@ const [user] = lab.host.split('@');
     </section>
 
     <button class="reset" type="button" data-reset>
-      Empezar de nuevo
+      {t.reset}
     </button>
   </div>
 
-  <section class="work" aria-label="Terminal">
+  <section class="work" aria-label={t.terminal}>
     <div class="term">
       <div class="bar mono">
         <span>{lab.host}</span>
         <span class="stats">
-          <span data-unhelpful>0</span> sin aporte
+          <span data-unhelpful>0</span> {t.unhelpful}
         </span>
       </div>
       <div class="screen mono" data-screen>
@@ -106,9 +109,9 @@ const [user] = lab.host.split('@');
     </div>
 
     <div class="done" data-done hidden>
-      <p class="eyebrow">Lab resuelto</p>
+      <p class="eyebrow">{t.solved}</p>
       <p class="short">{lab.shortPath}</p>
-      <p class="path-head mono">El camino corto</p>
+      <p class="path-head mono">{t.shortPath}</p>
       <ol class="path mono">
         {lab.solution.map((cid) => (
           <li>{lab.commands.find((c) => c.id === cid)!.example}</li>
@@ -117,30 +120,21 @@ const [user] = lab.host.split('@');
     </div>
 
     <p class="tested mono">
-      Salidas escritas para {lab.testedWith.join(' · ')} · usuario {user}
+      {t.tested} {lab.testedWith.join(' · ')} · {t.user} {user}
     </p>
   </section>
 </div>
 
 <script type="application/json" data-lab-json set:html={JSON.stringify(lab).replace(/</g, '\\u003c')} />
 <script>
-  import {
-    HELP,
-    PLACE,
-    UNHELPFUL,
-    closeText,
-    guideStep,
-    initialState,
-    openHint,
-    run,
-    type Entry,
-    type LabState,
-  } from '../lib/lab/engine';
+  import { guideStep, initialState, openHint, run, type Entry, type LabState } from '../lib/lab/engine';
+  import { UI, type Lang } from '../i18n/ui';
   import { markDone } from '../scripts/progress';
   import type { Lab } from '../schema/lab';
 
   const root = document.querySelector<HTMLElement>('[data-lab-id]')!;
   const id = root.dataset.labId!;
+  const t = UI[document.documentElement.lang as Lang];
   const lab: Lab = JSON.parse(document.querySelector('[data-lab-json]')!.textContent!);
   const storeKey = `fundum:v1:lab:${id}`;
 
@@ -182,9 +176,7 @@ const [user] = lab.host.split('@');
   };
 
   function noteText(e: Exclude<Entry, { kind: 'command' }>): string {
-    if (e.kind === 'help') return HELP;
-    if (e.kind === 'place') return PLACE;
-    return e.kind === 'close' ? closeText(e.tool) : UNHELPFUL;
+    return e.kind === 'close' ? t.notes.close(e.tool) : t.notes[e.kind];
   }
 
   function entryNode(e: Entry): HTMLElement {
@@ -198,7 +190,7 @@ const [user] = lab.host.split('@');
       if (e.found) {
         const f = lab.findings.find((x) => x.id === e.found)!;
         const line = el('p', 'found');
-        line.append(el('b', '', '+ hallazgo'), document.createTextNode(` ${f.text}`));
+        line.append(el('b', '', t.lab.found), document.createTextNode(` ${f.text}`));
         box.append(line);
       }
     } else {

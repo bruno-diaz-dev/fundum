@@ -3,18 +3,23 @@ import '@fontsource-variable/archivo';
 import '@fontsource-variable/jetbrains-mono';
 import '../styles/base.css';
 import TopBar from '../components/TopBar.astro';
+import { LANGS, UI, localize, splitPath, type Lang } from '../i18n/ui';
 
 interface Props {
+  lang: Lang;
   title?: string;
   description: string;
   current?: 'ruta' | 'labs' | 'acerca';
 }
-const { title, description, current } = Astro.props;
-const fullTitle = title ? `${title} · Fundum` : 'Fundum · DevOps desde la base';
+const { lang, title, description, current } = Astro.props;
+const t = UI[lang].site;
+const fullTitle = title ? `${title} · Fundum` : t.tagline;
+const { path } = splitPath(Astro.url.pathname);
+const absolute = (l: Lang) => new URL(localize(path, l), Astro.site).href;
 ---
 
 <!doctype html>
-<html lang="es">
+<html lang={lang}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -24,9 +29,18 @@ const fullTitle = title ? `${title} · Fundum` : 'Fundum · DevOps desde la base
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
     <meta name="theme-color" content="#0e0f10" />
+    {LANGS.map((l) => (
+      <link rel="alternate" hreflang={l} href={absolute(l)} />
+    ))}
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <script is:inline>
       (() => {
+        // Someone who chose a language gets every page in it, also from a shared link.
+        const lang = localStorage.getItem('fundum:lang');
+        const { pathname: path } = location;
+        const here = /^\/en(\/|$)/.test(path) ? 'en' : 'es';
+        if (lang === 'en' && here === 'es') location.replace('/en' + path);
+        if (lang === 'es' && here === 'en') location.replace(path.slice(3) || '/');
         const saved = localStorage.getItem('fundum:theme');
         const light = saved ? saved === 'light' : matchMedia('(prefers-color-scheme: light)').matches;
         document.documentElement.dataset.theme = light ? 'light' : 'dark';
@@ -35,9 +49,9 @@ const fullTitle = title ? `${title} · Fundum` : 'Fundum · DevOps desde la base
   </head>
   <body>
     <a class="visually-hidden" href="#contenido">
-      Ir al contenido
+      {t.skip}
     </a>
-    <TopBar current={current} />
+    <TopBar lang={lang} current={current} />
     <main id="contenido">
       <slot />
     </main>
@@ -46,7 +60,7 @@ const fullTitle = title ? `${title} · Fundum` : 'Fundum · DevOps desde la base
         <span>
           <span class="glyph">›f_</span> Fundum
         </span>
-        <span class="muted">Código con licencia MIT · Contenido con licencia CC BY-SA 4.0</span>
+        <span class="muted">{t.license}</span>
       </div>
     </footer>
   </body>
