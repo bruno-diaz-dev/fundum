@@ -1,0 +1,84 @@
+---
+import type { RouteModule } from '../lib/route';
+
+interface Props {
+  route: RouteModule[];
+  current?: string;
+}
+const { route, current } = Astro.props;
+const pad = (n: number) => String(n).padStart(2, '0');
+---
+
+<nav class="rail" aria-label="Módulos">
+  <p class="head">La ruta</p>
+  <ol>
+    {route.map((m) => {
+      const label = (
+        <>
+          <span class="n">{pad(m.order)}</span>
+          <span class="t">{m.title}</span>
+        </>
+      );
+      return (
+        <li data-progress-module>
+          {m.items.length ? (
+            <a href={m.href} aria-current={m.id === current ? 'page' : undefined}>
+              {label}
+              <small data-progress-count={m.items.map((i) => i.id).join(' ')}>0/{m.items.length}</small>
+            </a>
+          ) : (
+            <span class="soon">
+              {label}
+              <small>pronto</small>
+            </span>
+          )}
+        </li>
+      );
+    })}
+  </ol>
+</nav>
+
+<style>
+  .rail {
+    border-right: 1px solid var(--line);
+    padding: 32px 0;
+  }
+  .head {
+    font: 500 11px var(--font-mono);
+    color: var(--faint);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    padding: 0 28px 12px;
+  }
+  ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  a,
+  .soon {
+    display: grid;
+    grid-template-columns: 28px 1fr auto;
+    align-items: center;
+    padding: 9px 28px;
+    font-size: 14px;
+    color: var(--muted);
+    text-decoration: none;
+  }
+  a:hover {
+    color: var(--text);
+  }
+  a[aria-current='page'] {
+    color: var(--text);
+    background: var(--surface);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+  .soon {
+    color: var(--faint);
+  }
+  .n,
+  small {
+    font: 11px var(--font-mono);
+    color: var(--faint);
+  }
+</style>

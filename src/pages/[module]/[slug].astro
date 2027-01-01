@@ -1,0 +1,284 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import LabRunner from '../../components/LabRunner.astro';
+import { getRoute, type Item, type RouteModule } from '../../lib/route';
+
+export async function getStaticPaths() {
+  const route = await getRoute();
+  return route.flatMap((module) =>
+    module.items.map((item, i) => ({
+      params: { module: module.id, slug: item.slug },
+      props: { module, item, next: module.items[i + 1] },
+    })),
+  );
+}
+
+interface Props {
+  module: RouteModule;
+  item: Item;
+  next?: Item;
+}
+const { module, item, next } = Astro.props;
+const lesson = item.entry.collection === 'lessons' ? item.entry : undefined;
+const rendered = lesson ? await render(lesson) : undefined;
+const outline = rendered?.headings.filter((h) => h.depth === 2) ?? [];
+
+/** `manpages.ubuntu.com · chmod.1` */
+function sourceLabel(url: string): string {
+  const { hostname, pathname } = new URL(url);
+  const page = pathname
+    .split('/')
+    .filter(Boolean)
+    .at(-1)
+    ?.replace(/\.html$/, '');
+  return page ? `${hostname.replace(/^www\./, '')} · ${page}` : hostname;
+}
+---
+
+<Base title={item.title} description={item.summary} current={item.kind === 'lab' ? 'labs' : 'ruta'}>
+  {item.entry.collection === 'labs' ? (
+    <LabRunner id={item.id} number={item.number} moduleTitle={module.title} lab={item.entry.data} />
+  ) : (
+    lesson &&
+    rendered && (
+      <div class="lesson">
+        <article class="read">
+          <p class="crumb mono">
+            <a href={module.href}>{module.title}</a> › {item.number}
+          </p>
+          <h1>{item.title}</h1>
+          <aside class="why">
+            <p class="eyebrow">Por qué importa</p>
+            <p>{lesson.data.why}</p>
+          </aside>
+          <div class="prose">
+            <rendered.Content />
+          </div>
+          <div class="end">
+            <button class="btn" type="button" data-mark-done={item.id}>
+              Marcar como leída
+            </button>
+            {next && (
+              <a class="btn primary" href={next.href}>
+                Siguiente: {next.title}
+              </a>
+            )}
+          </div>
+        </article>
+        <aside class="side">
+          {outline.length > 0 && (
+            <nav aria-label="En esta lección">
+              <p class="head">En esta lección</p>
+              <ul>
+                {outline.map((h) => (
+                  <li>
+                    <a href={`#${h.slug}`}>{h.text}</a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
+          <p class="head">Probado con</p>
+          <ul class="ver mono">
+            {lesson.data.testedWith.map((t) => (
+              <li>{t}</li>
+            ))}
+          </ul>
+          <p class="head">Fuentes</p>
+          <ul class="src">
+            {lesson.data.sources.map((s) => (
+              <li>
+                <a href={s} rel="noopener">
+                  {sourceLabel(s)}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      </div>
+    )
+  )}
+</Base>
+
+<script>
+  import { doneIds, markDone } from '../../scripts/progress';
+  const button = document.querySelector<HTMLButtonElement>('[data-mark-done]');
+  if (button) {
+    const id = button.dataset.markDone!;
+    const paint = () => {
+      const done = doneIds().has(id);
+      button.textContent = done ? 'Leída ✓' : 'Marcar como leída';
+      button.disabled = done;
+    };
+    button.addEventListener('click', () => {
+      markDone(id);
+      paint();
+    });
+    paint();
+  }
+</script>
+
+<style>
+  .lesson {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    width: min(1200px, 100%);
+    margin-inline: auto;
+  }
+  .read {
+    padding: 44px 48px 0 96px;
+    max-width: 860px;
+  }
+  .crumb {
+    font-size: 12px;
+    color: var(--faint);
+  }
+  .crumb a {
+    text-decoration: none;
+  }
+  .crumb a:hover {
+    color: var(--text);
+  }
+  h1 {
+    font-size: 40px;
+    margin-top: 14px;
+  }
+  .why {
+    margin-top: 26px;
+    max-width: var(--measure);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    background: var(--surface);
+  }
+  .why .eyebrow {
+    font-size: 11px;
+    margin-bottom: 8px;
+  }
+  .why p:last-child {
+    font-size: 15px;
+    line-height: 1.65;
+  }
+  .prose {
+    max-width: var(--measure);
+    font-size: 17px;
+    line-height: 1.72;
+  }
+  .prose :global(h2) {
+    font-size: 24px;
+    margin: 44px 0 0;
+    scroll-margin-top: 24px;
+  }
+  .prose :global(p),
+  .prose :global(ul),
+  .prose :global(ol) {
+    margin: 18px 0 0;
+  }
+  .prose :global(li + li) {
+    margin-top: 6px;
+  }
+  .prose :global(code) {
+    font-size: 14px;
+    background: var(--surface-2);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+  .prose :global(pre) {
+    margin: 20px 0 0;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 14px 18px;
+    overflow-x: auto;
+    font-size: 13.5px;
+    line-height: 1.7;
+  }
+  .prose :global(pre code) {
+    background: none;
+    padding: 0;
+    font-size: inherit;
+  }
+  .prose :global(table) {
+    width: 100%;
+    margin-top: 20px;
+    border-collapse: collapse;
+    font-size: 15px;
+  }
+  .prose :global(th),
+  .prose :global(td) {
+    text-align: left;
+    padding: 9px 12px 9px 0;
+    border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+  .prose :global(th) {
+    font: 500 11px var(--font-mono);
+    color: var(--faint);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .prose :global(strong) {
+    font-weight: 600;
+  }
+  .end {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-top: 48px;
+    padding-top: 24px;
+    border-top: 1px solid var(--line);
+    max-width: var(--measure);
+  }
+  .btn:disabled {
+    color: var(--ok);
+    cursor: default;
+  }
+  .side {
+    border-left: 1px solid var(--line);
+    padding: 44px 28px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .side nav {
+    position: sticky;
+    top: 24px;
+  }
+  .head {
+    font: 500 11px var(--font-mono);
+    color: var(--faint);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    margin: 0 0 10px;
+  }
+  .side ul {
+    list-style: none;
+    margin: 0 0 30px;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+  .side a {
+    text-decoration: none;
+  }
+  .side a:hover {
+    color: var(--text);
+  }
+  .ver {
+    font-size: 12px;
+  }
+  @media (max-width: 1000px) {
+    .lesson {
+      grid-template-columns: 1fr;
+    }
+    .read {
+      padding: 36px 24px 0;
+    }
+    .side {
+      border-left: 0;
+      border-top: 1px solid var(--line);
+      margin-top: 48px;
+      padding: 32px 24px;
+    }
+  }
+</style>

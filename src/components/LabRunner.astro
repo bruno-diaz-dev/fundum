@@ -1,0 +1,475 @@
+---
+import type { Lab } from '../schema/lab';
+
+interface Props {
+  id: string;
+  number: string;
+  moduleTitle: string;
+  lab: Lab;
+}
+const { id, number, moduleTitle, lab } = Astro.props;
+const [user] = lab.host.split('@');
+---
+
+<div class="lab" data-lab-id={id}>
+  <aside class="brief">
+    <div>
+      <p class="crumb mono">
+        {moduleTitle} › lab {number}
+      </p>
+      <h1>{lab.title}</h1>
+      <p class="scenario">{lab.scenario}</p>
+    </div>
+
+    <section aria-labelledby="hallazgos">
+      <h2 id="hallazgos">
+        Hallazgos · <span data-found-count>0</span> de {lab.findings.length}
+      </h2>
+      <ul class="findings">
+        {lab.findings.map((f) => (
+          <li data-finding={f.id}>
+            <i aria-hidden="true">·</i>
+            <span class="prompt">{f.prompt}</span>
+            <span class="text">{f.text}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+
+    <section aria-labelledby="pistas">
+      <h2 id="pistas">Pistas</h2>
+      <ol class="hints">
+        {lab.hints.map((h, i) => (
+          <li data-hint={i}>
+            <button type="button" data-open-hint>
+              Pista {i + 1}
+              <span class="mono">abrir</span>
+            </button>
+            <p>{h}</p>
+          </li>
+        ))}
+      </ol>
+    </section>
+
+    <button class="reset" type="button" data-reset>
+      Empezar de nuevo
+    </button>
+  </aside>
+
+  <section class="work" aria-label="Terminal">
+    <div class="term">
+      <div class="bar mono">
+        <span>{lab.host}</span>
+        <span class="stats">
+          <span data-unhelpful>0</span> sin aporte
+        </span>
+      </div>
+      <div class="screen mono" data-screen>
+        <div class="log" data-log aria-live="polite"></div>
+        <form class="line" data-form autocomplete="off">
+          <label class="ps1" for="cmd">
+            {lab.host}:~$
+          </label>
+          <input id="cmd" name="cmd" spellcheck="false" autocapitalize="off" autocomplete="off" data-input />
+        </form>
+      </div>
+    </div>
+
+    <div class="done" data-done hidden>
+      <p class="eyebrow">Lab resuelto</p>
+      <p class="short">{lab.shortPath}</p>
+      <p class="path-head mono">El camino corto</p>
+      <ol class="path mono">
+        {lab.solution.map((cid) => (
+          <li>{lab.commands.find((c) => c.id === cid)!.example}</li>
+        ))}
+      </ol>
+    </div>
+
+    <p class="tested mono">
+      Salidas escritas para {lab.testedWith.join(' · ')} · usuario {user}
+    </p>
+  </section>
+</div>
+
+<script type="application/json" data-lab-json set:html={JSON.stringify(lab).replace(/</g, '\\u003c')} />
+<script>
+  import { HELP, UNHELPFUL, initialState, openHint, run, type Entry, type LabState } from '../lib/lab/engine';
+  import { markDone } from '../scripts/progress';
+  import type { Lab } from '../schema/lab';
+
+  const root = document.querySelector<HTMLElement>('[data-lab-id]')!;
+  const id = root.dataset.labId!;
+  const lab: Lab = JSON.parse(document.querySelector('[data-lab-json]')!.textContent!);
+  const storeKey = `fundum:v1:lab:${id}`;
+
+  const $ = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+  const log = $('[data-log]');
+  const input = $<HTMLInputElement>('[data-input]');
+  const screen = $('[data-screen]');
+
+  interface Saved {
+    inputs: string[];
+    hints: number;
+  }
+  const load = (): Saved => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(storeKey) ?? 'null');
+      if (raw && Array.isArray(raw.inputs) && typeof raw.hints === 'number') return raw;
+    } catch {}
+    return { inputs: [], hints: 0 };
+  };
+  let saved = load();
+  const save = () => localStorage.setItem(storeKey, JSON.stringify(saved));
+
+  let state: LabState = replay(saved);
+  let recall = saved.inputs.length;
+
+  function replay(s: Saved): LabState {
+    let st = s.inputs.reduce((acc, i) => run(lab, acc, i), initialState());
+    for (let i = 0; i < s.hints; i++) st = openHint(lab, st);
+    return st;
+  }
+
+  const el = (tag: string, cls: string, text?: string) => {
+    const node = document.createElement(tag);
+    node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+
+  function entryNode(e: Entry): HTMLElement {
+    const box = el('div', 'entry');
+    const cmd = el('div', 'cmd');
+    cmd.append(el('span', 'p', `${lab.host}:~$ `), document.createTextNode(e.input));
+    box.append(cmd);
+    if (e.kind === 'command') {
+      if (e.output) box.append(el('pre', 'out', e.output));
+      box.append(el('p', 'why', e.why));
+      if (e.found) {
+        const f = lab.findings.find((x) => x.id === e.found)!;
+        const line = el('p', 'found');
+        line.append(el('b', '', '+ hallazgo'), document.createTextNode(` ${f.text}`));
+        box.append(line);
+      }
+    } else {
+      box.append(el('p', 'note', e.kind === 'help' ? HELP : UNHELPFUL));
+    }
+    return box;
+  }
+
+  function paint(scroll = true) {
+    log.replaceChildren(...state.history.map(entryNode));
+    $('[data-found-count]').textContent = String(state.found.length);
+    $('[data-unhelpful]').textContent = String(state.unhelpful);
+    root.querySelectorAll<HTMLElement>('[data-finding]').forEach((li) => {
+      const got = state.found.includes(li.dataset.finding!);
+      li.dataset.got = String(got);
+      li.querySelector('i')!.textContent = got ? '✓' : '·';
+    });
+    root.querySelectorAll<HTMLElement>('[data-hint]').forEach((li) => {
+      const index = Number(li.dataset.hint);
+      li.dataset.state = index < state.hints ? 'open' : index === state.hints ? 'next' : 'locked';
+    });
+    $('[data-done]').hidden = !state.solved;
+    if (state.solved) markDone(id);
+    if (scroll) screen.scrollTop = screen.scrollHeight;
+  }
+
+  $('[data-form]').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const value = input.value;
+    input.value = '';
+    if (!value.trim()) return;
+    saved = { ...saved, inputs: [...saved.inputs, value] };
+    recall = saved.inputs.length;
+    save();
+    state = run(lab, state, value);
+    paint();
+  });
+
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    recall = Math.max(0, Math.min(saved.inputs.length, recall + (e.key === 'ArrowUp' ? -1 : 1)));
+    input.value = saved.inputs[recall] ?? '';
+  });
+
+  root.querySelectorAll('[data-open-hint]').forEach((b) =>
+    b.addEventListener('click', () => {
+      state = openHint(lab, state);
+      saved = { ...saved, hints: state.hints };
+      save();
+      paint(false);
+    }),
+  );
+
+  $('[data-reset]').addEventListener('click', () => {
+    saved = { inputs: [], hints: 0 };
+    save();
+    state = initialState();
+    recall = 0;
+    paint();
+    input.focus();
+  });
+
+  screen.addEventListener('click', () => {
+    if (!getSelection()?.toString()) input.focus();
+  });
+
+  paint();
+</script>
+
+<style>
+  .lab {
+    display: grid;
+    grid-template-columns: 400px minmax(0, 1fr);
+    min-height: calc(100vh - 61px);
+  }
+  .brief {
+    border-right: 1px solid var(--line);
+    padding: 36px;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+  .crumb {
+    font-size: 12px;
+    color: var(--faint);
+  }
+  h1 {
+    font-size: 28px;
+    margin-top: 12px;
+  }
+  .scenario {
+    margin-top: 12px;
+    font-size: 15px;
+    color: var(--muted);
+  }
+  h2 {
+    font: 500 11px var(--font-mono);
+    color: var(--faint);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+  .findings {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .findings li {
+    display: flex;
+    gap: 10px;
+    padding: 6px 0;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .findings i {
+    font-style: normal;
+    font-family: var(--font-mono);
+    width: 16px;
+    flex: none;
+  }
+  .findings .text,
+  [data-got='true'] .prompt {
+    display: none;
+  }
+  [data-got='true'] {
+    color: var(--text);
+  }
+  [data-got='true'] .text {
+    display: inline;
+  }
+  [data-got='true'] i {
+    color: var(--ok);
+  }
+  .hints {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+  }
+  .hints button {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: none;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 12px 14px;
+    color: var(--muted);
+    font: 14px var(--font-sans);
+    cursor: pointer;
+  }
+  .hints button:hover {
+    border-color: var(--line-2);
+    color: var(--text);
+  }
+  .hints button span {
+    font-size: 12px;
+  }
+  .hints p {
+    display: none;
+    background: var(--accent-soft);
+    border-radius: 9px;
+    padding: 12px 14px;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  [data-state='open'] p {
+    display: block;
+  }
+  [data-state='open'] button,
+  [data-state='locked'] button {
+    display: none;
+  }
+  [data-state='locked'] {
+    display: none;
+  }
+  .reset {
+    align-self: flex-start;
+    margin-top: auto;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--faint);
+    font: 13px var(--font-sans);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .reset:hover {
+    color: var(--text);
+  }
+  .work {
+    padding: 28px 36px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+  .term {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .bar {
+    height: 34px;
+    flex: none;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    color: var(--faint);
+  }
+  .screen {
+    height: min(62vh, 640px);
+    overflow-y: auto;
+    padding: 16px 18px;
+    font-size: 13px;
+    line-height: 1.7;
+    cursor: text;
+  }
+  .screen :global(.entry) {
+    margin-bottom: 14px;
+  }
+  .screen :global(.p),
+  .ps1 {
+    color: var(--accent);
+  }
+  .screen :global(.out) {
+    margin: 0;
+    font: inherit;
+    white-space: pre;
+    overflow-x: auto;
+    color: var(--muted);
+  }
+  .screen :global(.why) {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    color: var(--faint);
+    border-left: 2px solid var(--line-2);
+    padding-left: 10px;
+    margin-top: 6px;
+    max-width: 640px;
+  }
+  .screen :global(.note) {
+    font-family: var(--font-sans);
+    color: var(--faint);
+  }
+  .screen :global(.found) {
+    margin-top: 6px;
+    font-family: var(--font-sans);
+    color: var(--text);
+  }
+  .screen :global(.found b) {
+    font: 500 12px var(--font-mono);
+    color: var(--ok);
+  }
+  .line {
+    display: flex;
+    gap: 8px;
+  }
+  .line input {
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: 0;
+    outline: 0;
+    padding: 0;
+    color: var(--text);
+    font: inherit;
+    caret-color: var(--accent);
+  }
+  .done {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+  }
+  .short {
+    margin-top: 10px;
+    font-size: 15px;
+  }
+  .path-head {
+    margin-top: 16px;
+    font-size: 11px;
+    color: var(--faint);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .path {
+    margin: 8px 0 0;
+    padding-left: 22px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .tested {
+    font-size: 11px;
+    color: var(--faint);
+  }
+  @media (max-width: 900px) {
+    .lab {
+      grid-template-columns: 1fr;
+    }
+    .brief {
+      border-right: 0;
+      border-bottom: 1px solid var(--line);
+      padding: 28px 24px;
+    }
+    .work {
+      padding: 20px 16px;
+    }
+    .screen {
+      height: 60vh;
+    }
+  }
+</style>

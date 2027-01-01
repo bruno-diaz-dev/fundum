@@ -1,0 +1,83 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { initialState, run } from '../src/lib/lab/engine';
+import { LabSchema } from '../src/schema/lab';
+import { LessonSchema } from '../src/schema/lesson';
+import { ModuleSchema } from '../src/schema/module';
+
+const root = join(import.meta.dirname, '..', 'src', 'content');
+const files = (dir: string, ext: string) =>
+  readdirSync(join(root, dir), { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .flatMap((d) =>
+      readdirSync(join(root, dir, d.name))
+        .filter((f) => f.endsWith(ext))
+        .map((f) => ({ module: d.name, slug: basename(f, ext), path: join(root, dir, d.name, f) })),
+    );
+
+const modules = ModuleSchema.array().parse(parse(readFileSync(join(root, 'modules.yaml'), 'utf8')));
+const moduleIds = modules.map((m) => m.id);
+
+const frontMatter = (text: string) => {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
+  if (!match) throw new Error('sin front matter');
+  return parse(match[1]!);
+};
+
+const lessons = files('lessons', '.md').map((f) => ({
+  ...f,
+  data: LessonSchema.parse(frontMatter(readFileSync(f.path, 'utf8'))),
+}));
+const labs = files('labs', '.yaml').map((f) => ({ ...f, data: LabSchema.parse(parse(readFileSync(f.path, 'utf8'))) }));
+
+describe('route', () => {
+  it('has unique module ids and orders', () => {
+    expect(new Set(moduleIds).size).toBe(modules.length);
+    expect(new Set(modules.map((m) => m.order)).size).toBe(modules.length);
+  });
+
+  it('puts every lesson and lab in a module that exists', () => {
+    for (const item of [...lessons, ...labs]) expect(moduleIds, item.path).toContain(item.module);
+  });
+
+  it('gives every item of a module its own position and slug', () => {
+    for (const id of moduleIds) {
+      const items = [...lessons, ...labs].filter((i) => i.module === id);
+      expect(new Set(items.map((i) => i.data.order)).size, id).toBe(items.length);
+      expect(new Set(items.map((i) => i.slug)).size, id).toBe(items.length);
+    }
+  });
+});
+
+describe.each(labs.map((l) => [`${l.module}/${l.slug}`, l.data] as const))('lab %s', (_, lab) => {
+  const byId = (id: string) => lab.commands.find((c) => c.id === id)!;
+
+  it('is solved by its own solution', () => {
+    const state = lab.solution.reduce((s, id) => run(lab, s, byId(id).example), initialState());
+    expect(state.found.sort()).toEqual(lab.findings.map((f) => f.id).sort());
+    expect(state.solved).toBe(true);
+    expect(state.unhelpful).toBe(0);
+  });
+
+  it('runs every example without an unhelpful answer', () => {
+    for (const command of lab.commands) {
+      const state = run(lab, initialState(), command.example);
+      expect(state.unhelpful, command.example).toBe(0);
+    }
+  });
+
+  it('answers unrelated commands as unhelpful', () => {
+    for (const input of ['rm -rf /', 'echo hola', 'exit', 'vim']) {
+      expect(run(lab, initialState(), input).unhelpful, input).toBe(1);
+    }
+  });
+
+  it('keeps blocked commands from revealing anything before their requirement', () => {
+    for (const command of lab.commands.filter((c) => c.requires)) {
+      const state = run(lab, initialState(), command.example);
+      expect(state.found, command.id).toEqual([]);
+    }
+  });
+});

@@ -1,0 +1,314 @@
+order: 3
+title: El disco lleno
+minutes: 20
+summary: Un servicio que no se queda arriba, y la causa más común de todas.
+scenario: La VM vm-jobs-01 dejó de procesar trabajos esta madrugada y el servicio jobrunner no se queda arriba. Encuentra por qué, libera el espacio sin perder el control del servicio y vuelve a levantarlo.
+host: admin@vm-jobs-01
+findings:
+  - id: errno-28
+    prompt: Lo que dice el propio servicio sobre por qué se cae
+    text: jobrunner falla con Errno 28, no queda espacio en el disco.
+  - id: disco-al-100
+    prompt: Cuánto espacio queda y en qué disco
+    text: El disco raíz (/) está al 100%.
+  - id: culpable
+    prompt: Qué carpeta se está comiendo el disco
+    text: /var/log/jobrunner ocupa 38 GB.
+  - id: sin-rotacion
+    prompt: Por qué ese archivo creció sin límite
+    text: No hay regla de logrotate para jobrunner, así que su log nunca se rota.
+  - id: espacio-libre
+    prompt: Liberar espacio sin borrar un archivo que el servicio tiene abierto
+    text: Vaciaste el log con truncate y el disco bajó a 21%.
+  - id: servicio-arriba
+    prompt: Que el servicio vuelva a procesar trabajos
+    text: jobrunner volvió a arrancar y está activo.
+commands:
+  - id: status
+    match:
+      - '(sudo )?systemctl status jobrunner(\.service)?( --no-pager)?'
+    example: systemctl status jobrunner
+    reveals: errno-28
+    why: systemd guarda el estado de cada servicio y sus últimas líneas de log. Es el primer lugar donde mirar cuando un servicio no se queda arriba.
+    output: |-
+      × jobrunner.service - Job runner
+           Loaded: loaded (/etc/systemd/system/jobrunner.service; enabled; preset: enabled)
+           Active: failed (Result: exit-code) since Thu 2026-12-24 03:12:09 UTC; 4h 38min ago
+          Process: 1832 ExecStart=/opt/jobrunner/run.sh (code=exited, status=1/FAILURE)
+         Main PID: 1832 (code=exited, status=1/FAILURE)
+
+      Dec 24 03:12:09 vm-jobs-01 run.sh[1832]: OSError: [Errno 28] No space left on device
+      Dec 24 03:12:09 vm-jobs-01 systemd[1]: jobrunner.service: Main process exited, code=exited, status=1/FAILURE
+      Dec 24 03:12:09 vm-jobs-01 systemd[1]: jobrunner.service: Failed with result 'exit-code'.
+    after:
+      - when: servicio-arriba
+        output: |-
+          ● jobrunner.service - Job runner
+               Loaded: loaded (/etc/systemd/system/jobrunner.service; enabled; preset: enabled)
+               Active: active (running) since Thu 2026-12-24 07:52:31 UTC; 6s ago
+             Main PID: 4127 (run.sh)
+                Tasks: 3 (limit: 9457)
+               Memory: 48.2M (peak: 51.0M)
+               CGroup: /system.slice/jobrunner.service
+                       ├─4127 /bin/bash /opt/jobrunner/run.sh
+                       └─4131 python3 /opt/jobrunner/worker.py
+  - id: journal
+    match:
+      - '(sudo )?journalctl -u jobrunner(\.service)?( -e| -n ?[0-9]+| --no-pager)*'
+    example: journalctl -u jobrunner -n 20
+    reveals: errno-28
+    why: journalctl muestra el historial completo de un servicio, no solo las últimas líneas. Sirve para ver desde cuándo falla y qué pasó antes.
+    output: |-
+      Dec 24 03:11:58 vm-jobs-01 run.sh[1832]: processing batch 48211
+      Dec 24 03:12:07 vm-jobs-01 run.sh[1832]: writing results to /var/lib/jobrunner/out
+      Dec 24 03:12:09 vm-jobs-01 run.sh[1832]: OSError: [Errno 28] No space left on device
+      Dec 24 03:12:09 vm-jobs-01 systemd[1]: jobrunner.service: Main process exited, code=exited, status=1/FAILURE
+      Dec 24 03:12:09 vm-jobs-01 systemd[1]: jobrunner.service: Failed with result 'exit-code'.
+  - id: df
+    match:
+      - 'df( -[hT]+)*( /)?'
+    example: df -h
+    reveals: disco-al-100
+    why: df dice cuánto espacio queda en cada sistema de archivos. La opción -h muestra los tamaños en K, M y G en lugar de bloques.
+    output: |-
+      Filesystem      Size  Used Avail Use% Mounted on
+      /dev/root        48G   48G     0 100% /
+      tmpfs           3.9G     0  3.9G   0% /dev/shm
+      tmpfs           1.6G  1.1M  1.6G   1% /run
+      tmpfs           5.0M     0  5.0M   0% /run/lock
+      /dev/sda15      105M  6.1M   99M   6% /boot/efi
+      /dev/sdb1        16G  2.1G   13G  14% /mnt
+      tmpfs           794M   12K  794M   1% /run/user/1000
+    after:
+      - when: espacio-libre
+        output: |-
+          Filesystem      Size  Used Avail Use% Mounted on
+          /dev/root        48G  9.8G   38G  21% /
+          tmpfs           3.9G     0  3.9G   0% /dev/shm
+          tmpfs           1.6G  1.1M  1.6G   1% /run
+          tmpfs           5.0M     0  5.0M   0% /run/lock
+          /dev/sda15      105M  6.1M   99M   6% /boot/efi
+          /dev/sdb1        16G  2.1G   13G  14% /mnt
+          tmpfs           794M   12K  794M   1% /run/user/1000
+  - id: du-root
+    match:
+      - 'sudo du -sh /\*( 2>/dev/null)?'
+    example: sudo du -sh /*
+    why: du mide cuánto ocupa cada carpeta. Empezar por la raíz te dice en qué rama buscar; aquí casi todo está en /var.
+    output: |-
+      0       /bin
+      182M    /boot
+      0       /dev
+      6.4M    /etc
+      48K     /home
+      0       /lib
+      16K     /lost+found
+      2.1G    /mnt
+      4.0K    /opt
+      0       /proc
+      52K     /root
+      1.2M    /run
+      0       /sbin
+      0       /sys
+      56K     /tmp
+      4.6G    /usr
+      39G     /var
+  - id: du-var
+    match:
+      - 'sudo du -sh /var/\*'
+    example: sudo du -sh /var/*
+    why: Bajas un nivel y la carpeta grande vuelve a aparecer. Casi siempre, cuando /var crece de golpe, el culpable es un log.
+    output: |-
+      2.3M    /var/backups
+      312M    /var/cache
+      4.0K    /var/crash
+      420M    /var/lib
+      4.0K    /var/local
+      0       /var/lock
+      38G     /var/log
+      4.0K    /var/mail
+      4.0K    /var/opt
+      0       /var/run
+      48K     /var/spool
+      8.0K    /var/tmp
+  - id: du-log-sorted
+    match:
+      - 'sudo du -sh /var/log/\* \| sort -h'
+    example: sudo du -sh /var/log/* | sort -h
+    reveals: culpable
+    why: Con sort -h la lista queda ordenada por tamaño y lo más grande termina hasta abajo, justo encima del prompt.
+    output: |-
+      0       /var/log/btmp
+      4.0K    /var/log/private
+      8.0K    /var/log/unattended-upgrades
+      12K     /var/log/alternatives.log
+      24K     /var/log/apt
+      24K     /var/log/wtmp
+      52K     /var/log/kern.log
+      64K     /var/log/dpkg.log
+      96K     /var/log/auth.log
+      140K    /var/log/cloud-init.log
+      236K    /var/log/syslog
+      312M    /var/log/journal
+      38G     /var/log/jobrunner
+    after:
+      - when: espacio-libre
+        output: |-
+          0       /var/log/btmp
+          4.0K    /var/log/jobrunner
+          4.0K    /var/log/private
+          8.0K    /var/log/unattended-upgrades
+          12K     /var/log/alternatives.log
+          24K     /var/log/apt
+          24K     /var/log/wtmp
+          52K     /var/log/kern.log
+          64K     /var/log/dpkg.log
+          96K     /var/log/auth.log
+          140K    /var/log/cloud-init.log
+          236K    /var/log/syslog
+          312M    /var/log/journal
+  - id: du-log
+    match:
+      - 'sudo du -sh /var/log/\*'
+    example: sudo du -sh /var/log/*
+    reveals: culpable
+    why: du -sh resume cada carpeta en una línea. Con sudo puede entrar a las carpetas que tu usuario no puede leer, así que no se salta ninguna.
+    output: |-
+      12K     /var/log/alternatives.log
+      24K     /var/log/apt
+      96K     /var/log/auth.log
+      0       /var/log/btmp
+      140K    /var/log/cloud-init.log
+      64K     /var/log/dpkg.log
+      38G     /var/log/jobrunner
+      312M    /var/log/journal
+      52K     /var/log/kern.log
+      4.0K    /var/log/private
+      236K    /var/log/syslog
+      8.0K    /var/log/unattended-upgrades
+      24K     /var/log/wtmp
+    after:
+      - when: espacio-libre
+        output: |-
+          12K     /var/log/alternatives.log
+          24K     /var/log/apt
+          96K     /var/log/auth.log
+          0       /var/log/btmp
+          140K    /var/log/cloud-init.log
+          64K     /var/log/dpkg.log
+          4.0K    /var/log/jobrunner
+          312M    /var/log/journal
+          52K     /var/log/kern.log
+          4.0K    /var/log/private
+          236K    /var/log/syslog
+          8.0K    /var/log/unattended-upgrades
+          24K     /var/log/wtmp
+  - id: du-nosudo
+    match:
+      - 'du -sh /var/log/\*'
+    example: du -sh /var/log/*
+    why: Sin sudo, du no puede entrar a las carpetas de otros usuarios y se salta justo las que te interesan. Para medir todo el disco, antepón sudo.
+    output: |-
+      du: cannot read directory '/var/log/private': Permission denied
+      du: cannot read directory '/var/log/jobrunner': Permission denied
+      12K     /var/log/alternatives.log
+      24K     /var/log/apt
+      96K     /var/log/auth.log
+      0       /var/log/btmp
+      140K    /var/log/cloud-init.log
+      64K     /var/log/dpkg.log
+      4.0K    /var/log/jobrunner
+      312M    /var/log/journal
+      52K     /var/log/kern.log
+      4.0K    /var/log/private
+      236K    /var/log/syslog
+      8.0K    /var/log/unattended-upgrades
+      24K     /var/log/wtmp
+  - id: ls-jobrunner
+    match:
+      - 'sudo ls -[a-zA-Z]*l[a-zA-Z]* /var/log/jobrunner/?'
+    example: sudo ls -lh /var/log/jobrunner
+    why: ls -lh muestra cada archivo con su tamaño y su dueño. Aquí es un solo archivo de 38 GB, escrito por el usuario jobs.
+    output: |-
+      total 38G
+      -rw-r--r-- 1 jobs jobs 38G Dec 24 03:12 jobrunner.log
+    after:
+      - when: espacio-libre
+        output: |-
+          total 0
+          -rw-r--r-- 1 jobs jobs 0 Dec 24 07:51 jobrunner.log
+  - id: ls-jobrunner-nosudo
+    match:
+      - 'ls( -[a-zA-Z]+)? /var/log/jobrunner/?'
+    example: ls -lh /var/log/jobrunner
+    why: La carpeta es del usuario jobs y no deja entrar a otros usuarios. Es la misma razón por la que du se la saltó. Antepón sudo.
+    output: "ls: cannot open directory '/var/log/jobrunner': Permission denied"
+  - id: logrotate-rule
+    match:
+      - '(sudo )?cat /etc/logrotate\.d/jobrunner'
+    example: cat /etc/logrotate.d/jobrunner
+    reveals: sin-rotacion
+    why: logrotate es el programa que renombra, comprime y borra los logs viejos. Cada servicio deja su regla en /etc/logrotate.d; si no hay regla, su log crece para siempre.
+    output: 'cat: /etc/logrotate.d/jobrunner: No such file or directory'
+  - id: logrotate-dir
+    match:
+      - '(sudo )?ls( -[a-zA-Z]+)? /etc/logrotate\.d/?'
+    example: ls /etc/logrotate.d
+    reveals: sin-rotacion
+    why: Aquí están las reglas de rotación de cada servicio. Hay una para apt, dpkg y rsyslog, pero ninguna para jobrunner.
+    output: |-
+      alternatives  apport  apt  bootlog  btmp  cloud-init  dpkg  rsyslog  ubuntu-pro-client  unattended-upgrades  wtmp
+  - id: truncate
+    match:
+      - 'sudo truncate -s ?0 /var/log/jobrunner/jobrunner\.log'
+    example: sudo truncate -s 0 /var/log/jobrunner/jobrunner.log
+    reveals: espacio-libre
+    why: truncate deja el archivo en cero bytes sin borrarlo. Si usaras rm, el nombre desaparecería pero el espacio no se liberaría mientras un proceso siga teniendo el archivo abierto.
+    output: ''
+  - id: truncate-nosudo
+    match:
+      - 'truncate -s ?0 /var/log/jobrunner/jobrunner\.log'
+    example: truncate -s 0 /var/log/jobrunner/jobrunner.log
+    why: El archivo es del usuario jobs y solo su dueño puede escribir en él. Para vaciarlo necesitas sudo.
+    output: "truncate: cannot open '/var/log/jobrunner/jobrunner.log' for writing: Permission denied"
+  - id: restart
+    match:
+      - 'sudo systemctl (re)?start jobrunner(\.service)?'
+    example: sudo systemctl restart jobrunner
+    requires: espacio-libre
+    reveals: servicio-arriba
+    why: Con espacio libre el servicio ya puede escribir, así que vuelve a arrancar. Comprueba con systemctl status que se quede arriba.
+    output: ''
+    blocked: |-
+      Job for jobrunner.service failed because the control process exited with error code.
+      See "systemctl status jobrunner.service" and "journalctl -xeu jobrunner.service" for details.
+  - id: restart-nosudo
+    match:
+      - 'systemctl (re)?start jobrunner(\.service)?'
+    example: systemctl restart jobrunner
+    why: Arrancar o detener un servicio cambia el sistema, así que pide privilegios. Antepón sudo.
+    output: |-
+      Failed to restart jobrunner.service: Interactive authentication required.
+      See system logs and 'systemctl status jobrunner.service' for details.
+hints:
+  - Antes de adivinar, pregúntale al propio servicio por qué se cae. systemd guarda su estado y sus últimos mensajes.
+  - El error habla de espacio. Mide primero cuánto queda en cada disco y luego busca qué carpeta lo ocupa, de lo general a lo particular.
+  - Un log que nadie rota crece para siempre. Para liberar espacio sin pelearte con el proceso que lo tiene abierto, vacíalo en lugar de borrarlo, y después levanta el servicio.
+solution:
+  - status
+  - df
+  - du-log
+  - logrotate-rule
+  - truncate
+  - restart
+shortPath: systemctl status dice qué pasa, Errno 28. df -h dice cuánto espacio queda y du -sh quién lo ocupa. Con el culpable enfrente, la pregunta es por qué creció, y la respuesta es que no había regla en /etc/logrotate.d. truncate -s 0 libera el espacio aunque el proceso tenga el archivo abierto, cosa que rm no haría. El arreglo de fondo queda pendiente, agregar la regla de logrotate para que no vuelva a pasar.
+testedWith:
+  - Ubuntu 24.04 LTS
+  - systemd 255
+  - coreutils 9.4
+sources:
+  - https://manpages.ubuntu.com/manpages/noble/man1/df.1.html
+  - https://manpages.ubuntu.com/manpages/noble/man1/du.1.html
+  - https://manpages.ubuntu.com/manpages/noble/man1/truncate.1.html
+  - https://manpages.ubuntu.com/manpages/noble/man8/logrotate.8.html
+  - https://manpages.ubuntu.com/manpages/noble/man1/systemctl.1.html

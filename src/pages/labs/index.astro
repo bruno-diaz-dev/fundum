@@ -1,0 +1,46 @@
+---
+import Base from '../../layouts/Base.astro';
+import ItemList from '../../components/ItemList.astro';
+import { getRoute } from '../../lib/route';
+
+const route = await getRoute();
+const labs = route.flatMap((m) => m.items.filter((i) => i.kind === 'lab'));
+---
+
+<Base
+  title="Labs"
+  description="Todos los labs de Fundum: fallas reales en una terminal simulada, con pistas que no te dan la respuesta."
+  current="labs"
+>
+  <div class="wrap page">
+    <p class="eyebrow">Labs</p>
+    <h1>Encuentra la falla.</h1>
+    <p class="lead">
+      Cada lab es un caso real en una terminal simulada. Escribe comandos como en un servidor de verdad: cada uno te
+      explica por qué sirve, y las pistas te orientan sin darte el comando.
+    </p>
+    <ItemList items={labs} />
+  </div>
+</Base>
+
+<script>
+  import { paintProgress } from '../../scripts/progress';
+  paintProgress();
+</script>
+
+<style>
+  .page {
+    padding-top: 64px;
+    max-width: 900px;
+  }
+  h1 {
+    font-size: 44px;
+    margin-top: 14px;
+  }
+  .lead {
+    color: var(--muted);
+    font-size: 17px;
+    margin-top: 16px;
+    max-width: var(--measure);
+  }
+</style>

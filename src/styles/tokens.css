@@ -1,0 +1,42 @@
+/* Fundum design tokens. Everything visual reads from here. */
+:root {
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+
+  --bg: #0e0f10;
+  --surface: #151618;
+  --surface-2: #1b1c1f;
+  --line: #26282b;
+  --line-2: #323438;
+  --text: #e8e6e1;
+  --muted: #8e8c87;
+  --faint: #6b6a66;
+  --accent: #d6ad66;
+  --accent-soft: rgb(214 173 102 / 0.12);
+  --on-accent: #17130b;
+  --ok: #86b592;
+  --bad: #d88a7a;
+
+  --radius: 10px;
+  --radius-sm: 7px;
+  --measure: 680px;
+  --page: 1200px;
+  color-scheme: dark;
+}
+
+:root[data-theme='light'] {
+  --bg: #f6f4ef;
+  --surface: #fbfaf7;
+  --surface-2: #efece5;
+  --line: #e2ded5;
+  --line-2: #d4cfc4;
+  --text: #1d1c1a;
+  --muted: #65625b;
+  --faint: #8c887f;
+  --accent: #8a5e17;
+  --accent-soft: rgb(138 94 23 / 0.1);
+  --on-accent: #ffffff;
+  --ok: #3f7a50;
+  --bad: #a9483a;
+  color-scheme: light;
+}

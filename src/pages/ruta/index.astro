@@ -1,0 +1,113 @@
+---
+import Base from '../../layouts/Base.astro';
+import { duration, getRoute } from '../../lib/route';
+
+const route = await getRoute();
+const pad = (n: number) => String(n).padStart(2, '0');
+---
+
+<Base
+  title="La ruta"
+  description="Los doce módulos de Fundum, de Linux a seguridad e incidentes, en el orden en que conviene aprenderlos."
+  current="ruta"
+>
+  <div class="wrap page">
+    <p class="eyebrow">La ruta</p>
+    <h1>De Linux a Kubernetes, en orden.</h1>
+    <p class="lead">
+      Cada módulo se apoya en el anterior. Puedes saltar al que necesites, pero si empiezas desde cero, ve en orden.
+    </p>
+    <ol class="mods">
+      {route.map((m) => (
+        <li data-progress-module>
+          <span class="n mono">{pad(m.order)}</span>
+          <div>
+            <h2>{m.items.length ? <a href={m.href}>{m.title}</a> : m.title}</h2>
+            <p>{m.summary}</p>
+          </div>
+          {m.items.length ? (
+            <span class="meta mono">
+              <span data-progress-count={m.items.map((i) => i.id).join(' ')}>0/{m.items.length}</span> ·{' '}
+              {duration(m.minutes)}
+            </span>
+          ) : (
+            <span class="meta mono soon">pronto</span>
+          )}
+        </li>
+      ))}
+    </ol>
+  </div>
+</Base>
+
+<script>
+  import { paintProgress } from '../../scripts/progress';
+  paintProgress();
+</script>
+
+<style>
+  .page {
+    padding-top: 64px;
+    max-width: 900px;
+  }
+  h1 {
+    font-size: 44px;
+    margin-top: 14px;
+  }
+  .lead {
+    color: var(--muted);
+    font-size: 17px;
+    margin-top: 16px;
+    max-width: var(--measure);
+  }
+  .mods {
+    list-style: none;
+    margin: 40px 0 0;
+    padding: 0;
+    border-top: 1px solid var(--line);
+  }
+  li {
+    display: grid;
+    grid-template-columns: 48px 1fr 120px;
+    gap: 12px;
+    padding: 22px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .n {
+    font-size: 13px;
+    color: var(--faint);
+    padding-top: 3px;
+  }
+  h2 {
+    font-size: 19px;
+    letter-spacing: -0.01em;
+  }
+  h2 a {
+    text-decoration: none;
+  }
+  h2 a:hover {
+    color: var(--accent);
+  }
+  li p {
+    color: var(--muted);
+    font-size: 14px;
+    margin-top: 6px;
+  }
+  .meta {
+    font-size: 12px;
+    color: var(--muted);
+    text-align: right;
+    padding-top: 4px;
+  }
+  .soon {
+    color: var(--faint);
+  }
+  @media (max-width: 640px) {
+    li {
+      grid-template-columns: 36px 1fr;
+    }
+    .meta {
+      grid-column: 2;
+      text-align: left;
+    }
+  }
+</style>

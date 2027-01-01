@@ -1,0 +1,108 @@
+---
+interface Props {
+  current?: 'ruta' | 'labs' | 'acerca' | undefined;
+}
+const { current } = Astro.props;
+const links = [
+  { id: 'ruta', href: '/ruta/', label: 'Ruta' },
+  { id: 'labs', href: '/labs/', label: 'Labs' },
+  { id: 'acerca', href: '/acerca/', label: 'Acerca' },
+] as const;
+---
+
+<header class="top">
+  <div class="wrap row">
+    <a class="mark" href="/" aria-label="Fundum, inicio">
+      <span class="glyph" aria-hidden="true">
+        ›f_
+      </span>
+      <span>Fundum</span>
+    </a>
+    <nav aria-label="Principal">
+      {links.map((l) => (
+        <a href={l.href} aria-current={current === l.id ? 'page' : undefined}>
+          {l.label}
+        </a>
+      ))}
+    </nav>
+    <button class="theme" type="button" data-theme-toggle title="Cambiar tema (T)">
+      <kbd>T</kbd>
+      <span>Tema</span>
+    </button>
+  </div>
+</header>
+
+<script>
+  const root = document.documentElement;
+  const toggle = () => {
+    const next = root.dataset.theme === 'light' ? 'dark' : 'light';
+    root.dataset.theme = next;
+    localStorage.setItem('fundum:theme', next);
+  };
+  document.querySelector('[data-theme-toggle]')?.addEventListener('click', toggle);
+  document.addEventListener('keydown', (e) => {
+    const target = e.target as HTMLElement;
+    if (e.key.toLowerCase() !== 't' || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
+    toggle();
+  });
+</script>
+
+<style>
+  .top {
+    border-bottom: 1px solid var(--line);
+  }
+  .row {
+    height: 60px;
+    display: flex;
+    align-items: center;
+    gap: 36px;
+  }
+  .mark {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    font: 600 17px var(--font-sans);
+    letter-spacing: -0.02em;
+  }
+  .glyph {
+    font: 600 15px var(--font-mono);
+    color: var(--accent);
+  }
+  nav {
+    display: flex;
+    gap: 26px;
+    font-size: 14px;
+  }
+  nav a {
+    color: var(--muted);
+    text-decoration: none;
+  }
+  nav a:hover,
+  nav a[aria-current='page'] {
+    color: var(--text);
+  }
+  .theme {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: none;
+    border: 0;
+    color: var(--muted);
+    font: 13px var(--font-sans);
+    cursor: pointer;
+  }
+  .theme:hover {
+    color: var(--text);
+  }
+  @media (max-width: 640px) {
+    .row {
+      gap: 20px;
+    }
+    .theme span {
+      display: none;
+    }
+  }
+</style>

@@ -1,0 +1,72 @@
+---
+import '@fontsource-variable/archivo';
+import '@fontsource-variable/jetbrains-mono';
+import '../styles/base.css';
+import TopBar from '../components/TopBar.astro';
+
+interface Props {
+  title?: string;
+  description: string;
+  current?: 'ruta' | 'labs' | 'acerca';
+}
+const { title, description, current } = Astro.props;
+const fullTitle = title ? `${title} · Fundum` : 'Fundum · DevOps desde la base';
+---
+
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#0e0f10" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <script is:inline>
+      (() => {
+        const saved = localStorage.getItem('fundum:theme');
+        const light = saved ? saved === 'light' : matchMedia('(prefers-color-scheme: light)').matches;
+        document.documentElement.dataset.theme = light ? 'light' : 'dark';
+      })();
+    </script>
+  </head>
+  <body>
+    <a class="visually-hidden" href="#contenido">
+      Ir al contenido
+    </a>
+    <TopBar current={current} />
+    <main id="contenido">
+      <slot />
+    </main>
+    <footer class="foot">
+      <div class="wrap row">
+        <span>
+          <span class="glyph">›f_</span> Fundum
+        </span>
+        <span class="muted">Código con licencia MIT · Contenido con licencia CC BY-SA 4.0</span>
+      </div>
+    </footer>
+  </body>
+</html>
+
+<style>
+  .foot {
+    border-top: 1px solid var(--line);
+    margin-top: 96px;
+    font-size: 13px;
+  }
+  .row {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 22px 0;
+  }
+  .glyph {
+    font-family: var(--font-mono);
+    color: var(--accent);
+  }
+</style>

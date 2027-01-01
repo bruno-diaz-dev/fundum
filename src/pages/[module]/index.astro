@@ -1,0 +1,98 @@
+---
+import Base from '../../layouts/Base.astro';
+import ItemList from '../../components/ItemList.astro';
+import RouteRail from '../../components/RouteRail.astro';
+import { duration, getRoute, type RouteModule } from '../../lib/route';
+
+export async function getStaticPaths() {
+  const route = await getRoute();
+  return route
+    .filter((m) => m.items.length > 0)
+    .map((module) => ({ params: { module: module.id }, props: { module, route } }));
+}
+
+interface Props {
+  module: RouteModule;
+  route: RouteModule[];
+}
+const { module, route } = Astro.props;
+const ids = module.items.map((i) => i.id).join(' ');
+---
+
+<Base title={module.title} description={module.summary} current="ruta">
+  <div class="layout">
+    <RouteRail route={route} current={module.id} />
+    <div class="main" data-progress-module>
+      <p class="eyebrow">Módulo {String(module.order).padStart(2, '0')}</p>
+      <h1>{module.title}</h1>
+      <p class="lead">{module.summary}</p>
+      <div class="prog mono">
+        <span class="bar">
+          <i data-progress-bar></i>
+        </span>
+        <span>
+          <span data-progress-count={ids}>0/{module.items.length}</span> · {duration(module.minutes)} en total
+        </span>
+      </div>
+      <ItemList items={module.items} />
+    </div>
+  </div>
+</Base>
+
+<script>
+  import { paintProgress } from '../../scripts/progress';
+  paintProgress();
+</script>
+
+<style>
+  .layout {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    min-height: calc(100vh - 61px);
+  }
+  .main {
+    padding: 48px 72px;
+    max-width: 1100px;
+  }
+  h1 {
+    font-size: 38px;
+    margin-top: 12px;
+  }
+  .lead {
+    color: var(--muted);
+    margin-top: 12px;
+    max-width: 760px;
+  }
+  .prog {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 24px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .bar {
+    width: 220px;
+    height: 3px;
+    background: var(--line);
+    border-radius: 2px;
+    overflow: hidden;
+  }
+  .bar i {
+    display: block;
+    height: 100%;
+    width: 0;
+    background: var(--accent);
+  }
+  @media (max-width: 900px) {
+    .layout {
+      grid-template-columns: 1fr;
+    }
+    .layout > :global(.rail) {
+      display: none;
+    }
+    .main {
+      padding: 40px 24px;
+    }
+  }
+</style>
