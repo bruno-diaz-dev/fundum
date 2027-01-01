@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HELP, initialState, openHint, run, type LabState } from '../src/lib/lab/engine';
+import { HELP, guideStep, initialState, openHint, run, type LabState } from '../src/lib/lab/engine';
 import { LabSchema, type Lab } from '../src/schema/lab';
 
 const lab: Lab = LabSchema.parse({
@@ -10,9 +10,36 @@ const lab: Lab = LabSchema.parse({
   scenario: 'Un servicio falla por falta de espacio y hay que liberarlo antes de reiniciarlo.',
   host: 'admin@test-01',
   findings: [
-    { id: 'lleno', prompt: 'Cuánto espacio queda', text: 'El disco está al 100%.' },
-    { id: 'libre', prompt: 'Liberar el espacio', text: 'Vaciaste el archivo grande.' },
-    { id: 'arriba', prompt: 'Levantar el servicio', text: 'El servicio volvió.' },
+    {
+      id: 'lleno',
+      prompt: 'Cuánto espacio queda',
+      text: 'El disco está al 100%.',
+      guide: {
+        question: '¿Cuánto espacio queda?',
+        help: 'Mide el espacio que queda en cada disco del servidor.',
+        steps: ['df'],
+      },
+    },
+    {
+      id: 'libre',
+      prompt: 'Liberar el espacio',
+      text: 'Vaciaste el archivo grande.',
+      guide: {
+        question: '¿Cómo liberas el espacio?',
+        help: 'Vuelve a medir y vacía el archivo grande sin borrarlo.',
+        steps: ['df', 'vaciar'],
+      },
+    },
+    {
+      id: 'arriba',
+      prompt: 'Levantar el servicio',
+      text: 'El servicio volvió.',
+      guide: {
+        question: '¿Cómo vuelve el servicio?',
+        help: 'Reinicia el servicio ahora que ya hay espacio libre.',
+        steps: ['reiniciar'],
+      },
+    },
   ],
   commands: [
     {
@@ -115,6 +142,18 @@ describe('lab engine', () => {
     expect(last?.kind === 'command' && last.why).toBe('Sin espacio, el servicio vuelve a caer.');
   });
 
+  it('guides with one question and one command at a time', () => {
+    const step = (...inputs: string[]) => guideStep(lab, play(...inputs));
+    expect(step()).toMatchObject({ number: 1, question: '¿Cuánto espacio queda?', command: 'df -h' });
+    expect(step('df', 'clear')).toMatchObject({ number: 2, command: 'sudo truncate -s 0 big' });
+    expect(step('sudo truncate -s 0 big')).toMatchObject({ number: 1, command: 'df -h' });
+    expect(step('sudo systemctl restart app', 'df', 'sudo truncate -s 0 big')).toMatchObject({
+      number: 3,
+      command: 'sudo systemctl restart app',
+    });
+    expect(step('df', 'sudo truncate -s 0 big', 'sudo systemctl restart app')).toBeUndefined();
+  });
+
   it('is solved only when every finding is found', () => {
     expect(play('df', 'sudo truncate -s 0 big').solved).toBe(false);
     expect(play('df', 'sudo truncate -s 0 big', 'sudo systemctl restart app').solved).toBe(true);
@@ -157,9 +196,19 @@ describe('lab schema', () => {
     expect(
       broken((l) => ({
         ...l,
-        findings: [...l.findings, { id: 'nadie', prompt: 'Algo sin comando', text: 'Nadie lo revela.' }],
+        findings: [
+          ...l.findings,
+          { id: 'nadie', prompt: 'Algo sin comando', text: 'Nadie lo revela.', guide: l.findings[0]!.guide },
+        ],
       })),
     ).toBe(false);
+  });
+
+  it('rejects a guide that uses an unknown command or does not end in its finding', () => {
+    const withSteps = (steps: string[]) =>
+      broken((l) => ({ ...l, findings: l.findings.map((f) => ({ ...f, guide: { ...f.guide, steps } })) }));
+    expect(withSteps(['nadie'])).toBe(false);
+    expect(withSteps(['df'])).toBe(false);
   });
 
   it('rejects a solution that misses a finding', () => {

@@ -14,6 +14,8 @@ export interface LabState {
   /** Finding ids, in the order they were found. */
   found: string[];
   history: Entry[];
+  /** Ids of the commands that worked, in order. Unlike `history`, `clear` keeps them. */
+  ran: string[];
   /** Inputs that did not match any command. */
   unhelpful: number;
   /** Hints opened so far. */
@@ -30,10 +32,10 @@ export const closeText = (tool: string) =>
   `«${tool}» sí sirve en este caso, pero escrito así este lab no tiene una respuesta. Revisa los espacios, las opciones y la ruta o el servicio que le pasas.`;
 
 export const HELP =
-  'Escribe como en una terminal de verdad. Lo que ya encontraste está a la izquierda y las pistas se abren una por una. «clear» limpia la pantalla.';
+  'Escribe como en una terminal de verdad. Si te atoras, el modo guiado te muestra el comando de cada paso y el modo reto tiene pistas. «clear» limpia la pantalla.';
 
 export function initialState(): LabState {
-  return { found: [], history: [], unhelpful: 0, hints: 0, solved: false };
+  return { found: [], history: [], ran: [], unhelpful: 0, hints: 0, solved: false };
 }
 
 /**
@@ -84,8 +86,29 @@ export function run(lab: Lab, state: LabState, raw: string): LabState {
     ...state,
     found,
     history: [...state.history, entry],
+    ran: isBlocked ? state.ran : [...state.ran, command.id],
     solved: lab.findings.every((f) => found.includes(f.id)),
   };
+}
+
+export interface GuideStep {
+  /** Position of the question, starting at 1. */
+  number: number;
+  question: string;
+  help: string;
+  /** The next command to type, as its example. */
+  command: string;
+}
+
+/** The first question without an answer, and the next command towards it. Undefined once the lab is solved. */
+export function guideStep(lab: Lab, state: LabState): GuideStep | undefined {
+  const index = lab.findings.findIndex((f) => !state.found.includes(f.id));
+  const finding = lab.findings[index];
+  if (!finding) return undefined;
+  const { question, help, steps } = finding.guide;
+  const reached = Math.max(...steps.map((id, i) => (state.ran.includes(id) ? i : -1)));
+  const next = steps[Math.min(reached + 1, steps.length - 1)];
+  return { number: index + 1, question, help, command: lab.commands.find((c) => c.id === next)!.example };
 }
 
 /** `sudo du -sh /var` uses `du`. */

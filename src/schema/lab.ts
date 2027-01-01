@@ -41,6 +41,12 @@ const Finding = z.object({
   prompt: Prose(10),
   /** Shown once found. */
   text: Prose(10),
+  /** Guided mode: the question this finding answers, how to approach it, and the commands that get there, in order. */
+  guide: z.object({
+    question: z.string().trim().min(10).endsWith('?'),
+    help: Prose(40),
+    steps: z.array(Slug).min(1),
+  }),
 });
 
 export const LabSchema = z
@@ -100,6 +106,18 @@ export const LabSchema = z
     findingIds.forEach((id, i) => {
       if (!lab.commands.some((c) => c.reveals === id)) {
         issue(`ningún comando revela este hallazgo: ${id}`, ['findings', i]);
+      }
+    });
+
+    lab.findings.forEach((finding, i) => {
+      finding.guide.steps.forEach((id, j) => {
+        if (!commandIds.includes(id)) {
+          issue(`la guía usa un comando que no existe: ${id}`, ['findings', i, 'guide', 'steps', j]);
+        }
+      });
+      const last = lab.commands.find((c) => c.id === finding.guide.steps.at(-1));
+      if (last && last.reveals !== finding.id) {
+        issue(`el último paso de la guía no revela ${finding.id}`, ['findings', i, 'guide', 'steps']);
       }
     });
 

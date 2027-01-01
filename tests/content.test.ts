@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { initialState, run } from '../src/lib/lab/engine';
+import { guideStep, initialState, run } from '../src/lib/lab/engine';
 import { LabSchema } from '../src/schema/lab';
 import { LessonSchema } from '../src/schema/lesson';
 import { ModuleSchema } from '../src/schema/module';
@@ -84,7 +84,8 @@ describe('labs only ask for what was taught', () => {
       .filter((l) => position(l) < position(lab))
       .map((l) => l.code)
       .join('\n');
-    const missing = lab.data.solution
+    const asked = [...lab.data.solution, ...lab.data.findings.flatMap((f) => f.guide.steps)];
+    const missing = asked
       .map((id) => skill(lab.data.commands.find((c) => c.id === id)!.example))
       .filter((name) => !new RegExp(`(^|[^\\w/.-])${name}(?![\\w/.-])`, 'm').test(taught));
     expect([...new Set(missing)], 'comandos de la solución que ninguna lección anterior enseña').toEqual([]);
@@ -97,6 +98,13 @@ describe.each(labs.map((l) => [`${l.module}/${l.slug}`, l.data] as const))('lab 
   it('is solved by its own solution', () => {
     const state = lab.solution.reduce((s, id) => run(lab, s, byId(id).example), initialState());
     expect(state.found.sort()).toEqual(lab.findings.map((f) => f.id).sort());
+    expect(state.solved).toBe(true);
+    expect(state.unhelpful).toBe(0);
+  });
+
+  it('is solved by doing only what guided mode says', () => {
+    let state = initialState();
+    for (let i = 0; i < 50 && !state.solved; i++) state = run(lab, state, guideStep(lab, state)!.command);
     expect(state.solved).toBe(true);
     expect(state.unhelpful).toBe(0);
   });

@@ -9,7 +9,7 @@ const labs = route.flatMap((m) => m.items.filter((i) => i.kind === 'lab'));
 
 <Base
   title="Labs"
-  description="Todos los labs de Fundum: fallas reales en una terminal simulada, con pistas que no te dan la respuesta."
+  description="Todos los labs de Fundum: fallas reales en una terminal simulada, con guía paso a paso o como reto."
   current="labs"
 >
   <div class="wrap page">
@@ -17,7 +17,7 @@ const labs = route.flatMap((m) => m.items.filter((i) => i.kind === 'lab'));
     <h1>Encuentra la falla.</h1>
     <p class="lead">
       Cada lab es un caso real en una terminal simulada. Escribe comandos como en un servidor de verdad: cada uno te
-      explica por qué sirve, y las pistas te orientan sin darte el comando.
+      explica por qué sirve. Puedes ir con la guía, una pregunta a la vez, o resolverlo como reto.
     </p>
     <ItemList items={labs} />
   </div>

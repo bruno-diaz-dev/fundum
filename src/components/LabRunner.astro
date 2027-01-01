@@ -11,7 +11,7 @@ const { id, number, moduleTitle, lab } = Astro.props;
 const [user] = lab.host.split('@');
 ---
 
-<div class="lab" data-lab-id={id}>
+<div class="lab" data-lab-id={id} data-mode="guided" data-started="false">
   <aside class="brief">
     <div>
       <p class="crumb mono">
@@ -21,9 +21,39 @@ const [user] = lab.host.split('@');
       <p class="scenario">{lab.scenario}</p>
     </div>
 
-    <section aria-labelledby="hallazgos">
+    <div class="mode" role="group" aria-label="Modo del lab">
+      <button type="button" data-set-mode="guided" aria-pressed="true">
+        Guiado
+      </button>
+      <button type="button" data-set-mode="challenge" aria-pressed="false">
+        Reto
+      </button>
+    </div>
+
+    <section class="step" aria-live="polite" data-step>
+      <p class="eyebrow">
+        Paso <span data-step-number>1</span> de {lab.findings.length}
+      </p>
+      <h2 class="question" data-question>
+        {lab.findings[0]!.guide.question}
+      </h2>
+      <p class="help" data-help>
+        {lab.findings[0]!.guide.help}
+      </p>
+      <button class="show" type="button" data-show>
+        Ver el comando
+      </button>
+      <code class="answer" data-answer hidden />
+    </section>
+  </aside>
+
+  <div class="known">
+    <section class="found-list" aria-labelledby="hallazgos">
       <h2 id="hallazgos">
-        Hallazgos · <span data-found-count>0</span> de {lab.findings.length}
+        <span class="in-guided">Lo que ya sabes</span>
+        <span class="in-challenge">
+          Hallazgos · <span data-found-count>0</span> de {lab.findings.length}
+        </span>
       </h2>
       <ul class="findings">
         {lab.findings.map((f) => (
@@ -36,7 +66,7 @@ const [user] = lab.host.split('@');
       </ul>
     </section>
 
-    <section aria-labelledby="pistas">
+    <section class="in-challenge" aria-labelledby="pistas">
       <h2 id="pistas">Pistas</h2>
       <ol class="hints">
         {lab.hints.map((h, i) => (
@@ -54,7 +84,7 @@ const [user] = lab.host.split('@');
     <button class="reset" type="button" data-reset>
       Empezar de nuevo
     </button>
-  </aside>
+  </div>
 
   <section class="work" aria-label="Terminal">
     <div class="term">
@@ -99,6 +129,7 @@ const [user] = lab.host.split('@');
     PLACE,
     UNHELPFUL,
     closeText,
+    guideStep,
     initialState,
     openHint,
     run,
@@ -121,6 +152,8 @@ const [user] = lab.host.split('@');
   interface Saved {
     inputs: string[];
     hints: number;
+    /** Missing in progress saved before guided mode existed. */
+    mode?: 'guided' | 'challenge';
   }
   const load = (): Saved => {
     try {
@@ -174,6 +207,25 @@ const [user] = lab.host.split('@');
     return box;
   }
 
+  /** The command on show. A new one starts hidden, so each step is tried before it is answered. */
+  let shown = '';
+
+  function paintStep() {
+    const step = guideStep(lab, state);
+    $('[data-step]').hidden = !step;
+    if (!step) return;
+    const set = (sel: string, text: string) => {
+      const node = $(sel);
+      if (node.textContent !== text) node.textContent = text;
+    };
+    set('[data-step-number]', String(step.number));
+    set('[data-question]', step.question);
+    set('[data-help]', step.help);
+    set('[data-answer]', step.command);
+    $('[data-answer]').hidden = shown !== step.command;
+    $('[data-show]').hidden = shown === step.command;
+  }
+
   function paint(scroll = true) {
     log.replaceChildren(...state.history.map(entryNode));
     $('[data-found-count]').textContent = String(state.found.length);
@@ -187,6 +239,13 @@ const [user] = lab.host.split('@');
       const index = Number(li.dataset.hint);
       li.dataset.state = index < state.hints ? 'open' : index === state.hints ? 'next' : 'locked';
     });
+    const mode = saved.mode ?? 'guided';
+    root.dataset.mode = mode;
+    root.dataset.started = String(state.found.length > 0);
+    root.querySelectorAll<HTMLElement>('[data-set-mode]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.setMode === mode));
+    });
+    paintStep();
     $('[data-done]').hidden = !state.solved;
     if (state.solved) markDone(id);
     if (scroll) screen.scrollTop = screen.scrollHeight;
@@ -220,8 +279,23 @@ const [user] = lab.host.split('@');
     }),
   );
 
+  $('[data-show]').addEventListener('click', () => {
+    shown = guideStep(lab, state)?.command ?? '';
+    paintStep();
+    input.focus({ preventScroll: true });
+  });
+
+  root.querySelectorAll<HTMLElement>('[data-set-mode]').forEach((b) =>
+    b.addEventListener('click', () => {
+      saved = { ...saved, mode: b.dataset.setMode === 'challenge' ? 'challenge' : 'guided' };
+      save();
+      paint(false);
+    }),
+  );
+
   $('[data-reset]').addEventListener('click', () => {
-    saved = { inputs: [], hints: 0 };
+    saved = { ...saved, inputs: [], hints: 0 };
+    shown = '';
     save();
     state = initialState();
     recall = 0;
@@ -239,15 +313,97 @@ const [user] = lab.host.split('@');
 <style>
   .lab {
     display: grid;
-    grid-template-columns: 400px minmax(0, 1fr);
+    grid-template:
+      'brief work' auto
+      'known work' 1fr / 400px minmax(0, 1fr);
     min-height: calc(100vh - 61px);
   }
-  .brief {
-    border-right: 1px solid var(--line);
-    padding: 36px;
+  .brief,
+  .known {
     display: flex;
     flex-direction: column;
     gap: 28px;
+  }
+  .brief {
+    grid-area: brief;
+    padding: 36px 36px 0;
+  }
+  .known {
+    grid-area: known;
+    padding: 28px 36px 36px;
+  }
+  [data-mode='guided'] .in-challenge,
+  [data-mode='challenge'] .in-guided,
+  [data-mode='challenge'] .step,
+  [data-mode='guided'] [data-finding]:not([data-got='true']),
+  [data-mode='guided'][data-started='false'] .found-list,
+  [data-mode='guided'][data-started='true'] .scenario {
+    display: none;
+  }
+  .mode {
+    display: inline-flex;
+    align-self: flex-start;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    padding: 2px;
+  }
+  .mode button {
+    background: none;
+    border: 0;
+    border-radius: 5px;
+    padding: 7px 12px;
+    color: var(--muted);
+    font: 13px/1.2 var(--font-sans);
+    cursor: pointer;
+  }
+  .mode button:hover,
+  .mode [aria-pressed='true'] {
+    color: var(--text);
+  }
+  .mode [aria-pressed='true'] {
+    background: var(--surface-2);
+  }
+  .step {
+    border-block: 1px solid var(--line);
+    padding: 22px 0;
+  }
+  .question {
+    font: 600 22px/1.25 var(--font-sans);
+    color: var(--text);
+    letter-spacing: -0.02em;
+    text-transform: none;
+    margin: 10px 0 12px;
+  }
+  .help {
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--muted);
+  }
+  .show,
+  .answer {
+    margin-top: 14px;
+  }
+  .show {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--accent);
+    font: 14px/1.5 var(--font-sans);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .answer {
+    display: block;
+    background: var(--surface-2);
+    border-radius: var(--radius-sm);
+    padding: 9px 12px;
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .answer[hidden] {
+    display: none;
   }
   .crumb {
     font-size: 12px;
@@ -362,6 +518,8 @@ const [user] = lab.host.split('@');
     color: var(--text);
   }
   .work {
+    grid-area: work;
+    border-left: 1px solid var(--line);
     padding: 28px 36px;
     display: flex;
     flex-direction: column;
@@ -474,15 +632,25 @@ const [user] = lab.host.split('@');
   }
   @media (max-width: 900px) {
     .lab {
-      grid-template-columns: 1fr;
+      grid-template: 'brief' 'known' 'work' / minmax(0, 1fr);
+    }
+    /* The question stays next to where you type; what you already know can wait below. */
+    .lab[data-mode='guided'] {
+      grid-template: 'brief' 'work' 'known' / minmax(0, 1fr);
     }
     .brief {
-      border-right: 0;
-      border-bottom: 1px solid var(--line);
+      padding: 28px 24px 0;
+    }
+    .known {
       padding: 28px 24px;
     }
     .work {
+      border-left: 0;
       padding: 20px 16px;
+    }
+    [data-mode='guided'] .step {
+      border-bottom: 0;
+      padding-bottom: 0;
     }
     .screen {
       height: 60vh;

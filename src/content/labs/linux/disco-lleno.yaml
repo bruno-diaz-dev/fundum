@@ -8,21 +8,54 @@ findings:
   - id: errno-28
     prompt: Lo que dice el propio servicio sobre por qué se cae
     text: jobrunner falla con Errno 28, no queda espacio en el disco.
+    guide:
+      question: ¿Por qué no se queda arriba el servicio?
+      help: El servicio se llama jobrunner. Pídele a systemd su estado y lee las últimas líneas, que son lo que dijo antes de caerse.
+      steps:
+        - status
   - id: disco-al-100
     prompt: Cuánto espacio queda y en qué disco
     text: El disco raíz (/) está al 100%.
+    guide:
+      question: ¿Qué disco se quedó sin espacio?
+      help: Mide cuánto queda en cada disco y busca el que está al 100%. La última columna dice en qué carpeta empiezan sus archivos.
+      steps:
+        - df
   - id: culpable
     prompt: Qué carpeta se está comiendo el disco
     text: /var/log/jobrunner ocupa 38 GB.
+    guide:
+      question: ¿Qué carpeta se está comiendo el disco?
+      help: El disco lleno empieza en /. Mide sus carpetas con du, entra a la más grande y repite hasta dar con la culpable. Usa sudo para que no se salte ninguna.
+      steps:
+        - du-root
+        - du-var
+        - du-log
   - id: sin-rotacion
     prompt: Por qué ese archivo creció sin límite
     text: No hay regla de logrotate para jobrunner, así que su log nunca se rota.
+    guide:
+      question: ¿Por qué creció sin límite?
+      help: Los logs se rotan para que no crezcan siempre, y la regla de cada programa está en /etc/logrotate.d. Busca si jobrunner tiene la suya.
+      steps:
+        - logrotate-rule
   - id: espacio-libre
     prompt: Liberar espacio sin borrar un archivo que el servicio tiene abierto
     text: Vaciaste el log con truncate y el disco bajó a 21%.
+    guide:
+      question: ¿Cómo liberas el espacio sin borrar el archivo?
+      help: Mira qué archivo hay en /var/log/jobrunner y déjalo en cero bytes en lugar de borrarlo. Si el comando no imprime nada, salió bien.
+      steps:
+        - ls-jobrunner
+        - truncate
   - id: servicio-arriba
     prompt: Que el servicio vuelva a procesar trabajos
     text: jobrunner volvió a arrancar y está activo.
+    guide:
+      question: ¿Cómo vuelve a trabajar el servicio?
+      help: Ya hay espacio, así que jobrunner puede escribir otra vez. Reinícialo y después revisa su estado, porque restart no avisa si vuelve a caerse.
+      steps:
+        - restart
 commands:
   - id: status
     match:
