@@ -1,5 +1,5 @@
 ---
-order: 5
+order: 6
 title: Disco y logs
 minutes: 25
 summary: Cómo saber cuánto espacio queda, quién lo está ocupando y cómo evitar que un log llene el servidor.
