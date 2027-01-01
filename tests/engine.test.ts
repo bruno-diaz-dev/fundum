@@ -39,6 +39,7 @@ const lab: Lab = LabSchema.parse({
       output: '',
       requires: 'libre',
       blocked: 'Job failed',
+      blockedWhy: 'Sin espacio, el servicio vuelve a caer.',
       reveals: 'arriba',
       why: 'Con espacio, el servicio ya puede escribir.',
     },
@@ -81,6 +82,7 @@ describe('lab engine', () => {
     expect(s.found).toEqual([]);
     const last = s.history.at(-1);
     expect(last?.kind === 'command' && last.output).toBe('Job failed');
+    expect(last?.kind === 'command' && last.why).toBe('Sin espacio, el servicio vuelve a caer.');
   });
 
   it('is solved only when every finding is found', () => {
@@ -134,7 +136,8 @@ describe('lab schema', () => {
     expect(broken((l) => ({ ...l, solution: ['df'] }))).toBe(false);
   });
 
-  it('rejects requires without blocked, and unknown references', () => {
+  it('rejects requires without blocked or blockedWhy, and unknown references', () => {
+    expect(broken((l) => ({ ...l, commands: l.commands.map((c) => ({ ...c, blockedWhy: undefined })) }))).toBe(false);
     expect(broken((l) => ({ ...l, commands: l.commands.map((c) => ({ ...c, blocked: undefined })) }))).toBe(false);
     expect(broken((l) => ({ ...l, commands: l.commands.map((c) => ({ ...c, reveals: c.reveals && 'otro' })) }))).toBe(
       false,

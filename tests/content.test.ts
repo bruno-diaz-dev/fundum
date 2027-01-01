@@ -26,10 +26,13 @@ const frontMatter = (text: string) => {
   return parse(match[1]!);
 };
 
-const lessons = files('lessons', '.md').map((f) => ({
-  ...f,
-  data: LessonSchema.parse(frontMatter(readFileSync(f.path, 'utf8'))),
-}));
+/** Everything a lesson shows as code, in blocks or inline. */
+const codeOf = (text: string) => (text.match(/```[\s\S]*?```|`[^`\n]+`/g) ?? []).join('\n');
+
+const lessons = files('lessons', '.md').map((f) => {
+  const text = readFileSync(f.path, 'utf8');
+  return { ...f, data: LessonSchema.parse(frontMatter(text)), code: codeOf(text) };
+});
 const labs = files('labs', '.yaml').map((f) => ({ ...f, data: LabSchema.parse(parse(readFileSync(f.path, 'utf8'))) }));
 
 describe('route', () => {
@@ -48,6 +51,27 @@ describe('route', () => {
       expect(new Set(items.map((i) => i.data.order)).size, id).toBe(items.length);
       expect(new Set(items.map((i) => i.slug)).size, id).toBe(items.length);
     }
+  });
+});
+
+describe('labs only ask for what was taught', () => {
+  const moduleOrder = new Map(modules.map((m) => [m.id, m.order]));
+  const position = (i: { module: string; data: { order: number } }) => moduleOrder.get(i.module)! * 1000 + i.data.order;
+  /** `sudo systemctl restart app` needs `systemctl restart`; `df -h` needs `df`. */
+  const skill = (example: string) => {
+    const [tool, next] = example.replace(/^sudo /, '').split(' ');
+    return tool === 'systemctl' ? `${tool} ${next}` : tool!;
+  };
+
+  it.each(labs.map((l) => [`${l.module}/${l.slug}`, l] as const))('%s', (_, lab) => {
+    const taught = lessons
+      .filter((l) => position(l) < position(lab))
+      .map((l) => l.code)
+      .join('\n');
+    const missing = lab.data.solution
+      .map((id) => skill(lab.data.commands.find((c) => c.id === id)!.example))
+      .filter((name) => !new RegExp(`(^|[^\\w/.-])${name}(?![\\w/.-])`, 'm').test(taught));
+    expect([...new Set(missing)], 'comandos de la solución que ninguna lección anterior enseña').toEqual([]);
   });
 });
 

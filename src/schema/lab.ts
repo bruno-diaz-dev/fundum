@@ -29,6 +29,8 @@ const Command = z.object({
   requires: Slug.optional(),
   /** What it prints while `requires` is missing. It reveals nothing then. */
   blocked: z.string().optional(),
+  /** Replaces `why` while `requires` is missing: `why` explains the success, which has not happened yet. */
+  blockedWhy: Prose().optional(),
   /** Why someone would run this here. Shown under the output. */
   why: Prose(),
 });
@@ -76,8 +78,9 @@ export const LabSchema = z
       if (command.requires !== undefined && !findingIds.includes(command.requires)) {
         issue(`requiere un hallazgo que no existe: ${command.requires}`, ['commands', i, 'requires']);
       }
-      if ((command.requires === undefined) !== (command.blocked === undefined)) {
-        issue('requires y blocked van juntos', ['commands', i]);
+      const gate = [command.requires, command.blocked, command.blockedWhy];
+      if (gate.some((v) => v === undefined) && gate.some((v) => v !== undefined)) {
+        issue('requires, blocked y blockedWhy van juntos', ['commands', i]);
       }
       command.after.forEach((variant, j) => {
         if (!findingIds.includes(variant.when)) {

@@ -56,7 +56,7 @@ export function run(lab: Lab, state: LabState, raw: string): LabState {
     kind: 'command',
     input,
     output,
-    why: command.why,
+    why: isBlocked ? (command.blockedWhy ?? command.why) : command.why,
     ...(isNew ? { found: command.reveals! } : {}),
   };
 

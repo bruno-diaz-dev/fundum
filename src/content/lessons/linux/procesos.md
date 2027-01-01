@@ -166,7 +166,7 @@ $ readlink /proc/5321/fd/1
 /var/log/app/app.log (deleted)
 ```
 
-El nombre ya no existe, pero el proceso sigue escribiendo en el archivo y el espacio no se libera hasta que lo cierre o termine. Por eso a veces borras un log enorme y `df` no se mueve. Te va a servir en el siguiente lab.
+El nombre ya no existe, pero el proceso sigue escribiendo en el archivo y el espacio no se libera hasta que lo cierre o termine. Por eso a veces borras un log enorme y `df` no se mueve. Te va a servir en el lab del disco lleno.
 
 ## Lo que no deberías dejar en el fondo
 

@@ -31,9 +31,10 @@ unrelated commands get the "unhelpful" answer.
 1. Create `src/content/labs/<module>/<slug>.yaml` and give it an `order` inside its module.
 2. Each command has `match` (regular expressions, matched against the whole input), an `example`, its `output` and a
    `why`. Put stricter commands first: the first match wins.
-3. Use `after` for output that changes once something is found, and `requires` with `blocked` for commands that fail
-   until a previous step is done.
-4. Run `npm test`. The schema tells you exactly which reference is broken.
+3. Use `after` for output that changes once something is found, and `requires` with `blocked` and `blockedWhy` for
+   commands that fail until a previous step is done.
+4. Teach before you ask: every command in the solution must appear in an earlier lesson, or the tests fail.
+5. Run `npm test`. The schema tells you exactly which reference is broken.
 
 Outputs are written to match the versions in `testedWith`. Generating them from real containers in CI is on the
 roadmap.

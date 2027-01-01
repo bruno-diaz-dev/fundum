@@ -1,4 +1,4 @@
-order: 4
+order: 6
 title: El disco lleno
 minutes: 20
 summary: Un servicio que no se queda arriba, y la causa más común de todas.
@@ -279,9 +279,8 @@ commands:
     reveals: servicio-arriba
     why: Con espacio libre el servicio ya puede escribir, así que vuelve a arrancar. Comprueba con systemctl status que se quede arriba.
     output: ''
-    blocked: |-
-      Job for jobrunner.service failed because the control process exited with error code.
-      See "systemctl status jobrunner.service" and "journalctl -xeu jobrunner.service" for details.
+    blocked: ''
+    blockedWhy: Que restart no se queje no significa que el servicio siga arriba. systemd solo confirma que creó el proceso, y jobrunner volvió a caer enseguida porque la causa sigue ahí. Encuéntrala antes de reiniciar.
   - id: restart-nosudo
     match:
       - 'systemctl (re)?start jobrunner(\.service)?'
