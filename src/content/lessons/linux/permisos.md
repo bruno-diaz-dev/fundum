@@ -11,6 +11,7 @@ sources:
   - https://manpages.ubuntu.com/manpages/noble/man1/chmod.1.html
   - https://manpages.ubuntu.com/manpages/noble/man1/chown.1.html
   - https://manpages.ubuntu.com/manpages/noble/man8/usermod.8.html
+  - https://manpages.ubuntu.com/manpages/noble/man7/symlink.7.html
 ---
 
 ## Quién eres
@@ -43,6 +44,22 @@ Lo importante está al principio y en medio:
 Por eso `admin` puede leer este log: no es el dueño, pero está en el grupo `adm`, y el grupo tiene permiso de lectura.
 
 En una carpeta, las letras significan algo un poco distinto: `r` deja listar lo que hay dentro, `w` deja crear y borrar archivos, y `x` deja entrar en ella.
+
+## Cuando empieza con l
+
+A veces la línea empieza con `l` y todos los permisos parecen abiertos:
+
+```sh
+$ ls -l /sbin/init
+lrwxrwxrwx 1 root root 22 Oct 12 01:36 /sbin/init -> ../lib/systemd/systemd
+```
+
+Es un **enlace simbólico**, un acceso directo al archivo que está después de `->`. En Linux los enlaces siempre se ven así, y esos permisos no se usan: cuentan los del archivo al que apuntan. Para verlos, agrega `-L`:
+
+```sh
+$ ls -lL /sbin/init
+-rwxr-xr-x 1 root root 100816 Oct 12 01:36 /sbin/init
+```
 
 ## El mismo permiso, en números
 
