@@ -4,6 +4,10 @@ import { firstMatch, normalize, type Lab } from '../../schema/lab';
 export type Entry =
   | { kind: 'command'; input: string; output: string; why: string; found?: string }
   | { kind: 'unhelpful'; input: string }
+  /** The right tool, written in a way this lab has no answer for. */
+  | { kind: 'close'; input: string; tool: string }
+  /** `cd` or `pwd`: labs have no current folder. */
+  | { kind: 'place'; input: string }
   | { kind: 'help'; input: string };
 
 export interface LabState {
@@ -18,6 +22,12 @@ export interface LabState {
 }
 
 export const UNHELPFUL = 'Ese comando no aporta en este caso. Prueba con algo que mire el recurso que está fallando.';
+
+export const PLACE =
+  'En este lab no te mueves de tu carpeta personal. Escribe la ruta completa en cada comando, por ejemplo «ls /var/log».';
+
+export const closeText = (tool: string) =>
+  `«${tool}» sí sirve en este caso, pero escrito así este lab no tiene una respuesta. Revisa los espacios, las opciones y la ruta o el servicio que le pasas.`;
 
 export const HELP =
   'Escribe como en una terminal de verdad. Lo que ya encontraste está a la izquierda y las pistas se abren una por una. «clear» limpia la pantalla.';
@@ -36,9 +46,18 @@ export function run(lab: Lab, state: LabState, raw: string): LabState {
   if (input === 'clear') return { ...state, history: [] };
   if (input === 'help') return { ...state, history: [...state.history, { kind: 'help', input }] };
 
-  const id = firstMatch(lab.commands, input);
+  const exact = firstMatch(lab.commands, input);
+  const unsorted = exact === undefined ? /^((?:sudo )?du .+?) ?\| ?sort -(h|hr|rh)$/.exec(input) : null;
+  const id = unsorted ? firstMatch(lab.commands, unsorted[1]!) : exact;
   const command = lab.commands.find((c) => c.id === id);
   if (!command) {
+    const tool = toolOf(input);
+    if (tool === 'cd' || tool === 'pwd') {
+      return { ...state, history: [...state.history, { kind: 'place', input }] };
+    }
+    if (lab.commands.some((c) => toolOf(c.example) === tool)) {
+      return { ...state, history: [...state.history, { kind: 'close', input, tool }] };
+    }
     return {
       ...state,
       unhelpful: state.unhelpful + 1,
@@ -47,9 +66,10 @@ export function run(lab: Lab, state: LabState, raw: string): LabState {
   }
 
   const isBlocked = command.requires !== undefined && !state.found.includes(command.requires);
-  const output = isBlocked
+  const plain = isBlocked
     ? (command.blocked ?? '')
     : ([...command.after].reverse().find((v) => state.found.includes(v.when))?.output ?? command.output);
+  const output = unsorted ? sortSizes(plain, unsorted[2] !== 'h') : plain;
   const isNew = !isBlocked && command.reveals !== undefined && !state.found.includes(command.reveals);
   const found = isNew ? [...state.found, command.reveals!] : state.found;
   const entry: Entry = {
@@ -66,6 +86,29 @@ export function run(lab: Lab, state: LabState, raw: string): LabState {
     history: [...state.history, entry],
     solved: lab.findings.every((f) => found.includes(f.id)),
   };
+}
+
+/** `sudo du -sh /var` uses `du`. */
+function toolOf(input: string): string {
+  return input.replace(/^sudo /, '').split(' ')[0]!;
+}
+
+/** What `sort -h` does to the output of `du`. Errors go to stderr, so they skip the pipe and come first. */
+function sortSizes(output: string, reverse: boolean): string {
+  const lines = output.split('\n');
+  const errors = lines.filter((l) => l.startsWith('du: '));
+  const size = (line: string) => {
+    const [, n, unit] = /^([\d.]+)([KMGT]?)/.exec(line) ?? [];
+    return [' KMGT'.indexOf(unit || ' '), Number(n ?? 0)] as const;
+  };
+  const sizes = lines
+    .filter((l) => !l.startsWith('du: '))
+    .sort((a, b) => {
+      const [ua, na] = size(a);
+      const [ub, nb] = size(b);
+      return ua - ub || na - nb || (a < b ? -1 : 1);
+    });
+  return [...errors, ...(reverse ? sizes.reverse() : sizes)].join('\n');
 }
 
 /** Opens the next hint, if there is one left. */

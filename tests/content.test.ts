@@ -54,6 +54,22 @@ describe('route', () => {
   });
 });
 
+describe('disk-full lab', () => {
+  const lab = labs.find((l) => l.slug === 'disco-lleno')!.data;
+
+  it.each([
+    'du -sh /dev/root',
+    'du',
+    'du -sh',
+    'du -sh/dev/root/*',
+    'du -sh /*',
+    'sudo du -sh /* | sort -h',
+    'df -h /',
+  ])('answers what a learner tries: %s', (input) => {
+    expect(run(lab, initialState(), input).history.at(-1)?.kind).toBe('command');
+  });
+});
+
 describe('labs only ask for what was taught', () => {
   const moduleOrder = new Map(modules.map((m) => [m.id, m.order]));
   const position = (i: { module: string; data: { order: number } }) => moduleOrder.get(i.module)! * 1000 + i.data.order;

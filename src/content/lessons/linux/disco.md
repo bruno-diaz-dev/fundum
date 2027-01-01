@@ -56,6 +56,10 @@ $ du -sh practica/*
 8.0K    practica/web
 ```
 
+A `du` le das una **carpeta**, no el nombre del disco. En la salida de `df` hay dos columnas que se confunden: `Filesystem` es el disco, como `/dev/sdd`, y `Mounted on` es la carpeta donde están sus archivos. La que le sirve a `du` es la segunda, así que para ese disco empiezas en `/`.
+
+Si no le das ninguna, `du` mide la carpeta donde estás parado, que casi nunca es la que buscas.
+
 `-s` da un solo total por carpeta en lugar de listar todo lo que hay dentro, y el `*` lo reemplaza el shell por cada cosa que hay en `practica`.
 
 Con muchas carpetas conviene ordenar. El símbolo `|` le pasa la salida de un comando al siguiente, y `sort -h` ordena tamaños como estos:
@@ -69,7 +73,15 @@ $ du -sh practica/* | sort -h
 
 Lo más grande queda al final, justo encima de tu prompt.
 
-En un servidor de verdad se busca igual, de arriba hacia abajo: empiezas en `/`, entras a la carpeta más grande y repites hasta llegar al archivo. Ahí necesitas `sudo`, porque `du` no puede medir las carpetas que tu usuario no puede leer y el total sale incompleto.
+En un servidor de verdad se busca igual, de arriba hacia abajo. Empiezas en la raíz y bajas por la carpeta más grande hasta llegar al archivo:
+
+```sh
+sudo du -sh /*
+sudo du -sh /usr/*
+sudo du -sh /usr/lib/*
+```
+
+Ahí necesitas `sudo`, porque `du` no puede medir las carpetas que tu usuario no puede leer y el total sale incompleto.
 
 ## Liberar espacio de un log en uso
 

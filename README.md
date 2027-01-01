@@ -33,8 +33,10 @@ unrelated commands get the "unhelpful" answer.
    `why`. Put stricter commands first: the first match wins.
 3. Use `after` for output that changes once something is found, and `requires` with `blocked` and `blockedWhy` for
    commands that fail until a previous step is done.
-4. Teach before you ask: every command in the solution must appear in an earlier lesson, or the tests fail.
-5. Run `npm test`. The schema tells you exactly which reference is broken.
+4. Answer reasonable mistakes too, such as a missing `sudo` or the wrong path, with the real error and a `why`. Anything
+   else typed with a tool the lab uses gets a note about how it is written, and never counts as unhelpful.
+5. Teach before you ask: every command in the solution must appear in an earlier lesson, or the tests fail.
+6. Run `npm test`. The schema tells you exactly which reference is broken.
 
 Outputs are written to match the versions in `testedWith`. Generating them from real containers in CI is on the
 roadmap.

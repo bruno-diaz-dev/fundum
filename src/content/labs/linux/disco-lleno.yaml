@@ -64,9 +64,23 @@ commands:
       Dec 24 03:12:09 vm-jobs-01 run.sh[1832]: OSError: [Errno 28] No space left on device
       Dec 24 03:12:09 vm-jobs-01 systemd[1]: jobrunner.service: Main process exited, code=exited, status=1/FAILURE
       Dec 24 03:12:09 vm-jobs-01 systemd[1]: jobrunner.service: Failed with result 'exit-code'.
+  - id: df-root
+    match:
+      - 'df( -[hT]+)+ /'
+    example: df -h /
+    reveals: disco-al-100
+    why: Con una ruta, df muestra solo el disco donde vive esa carpeta. Mira la última columna, Mounted on. El disco se llama /dev/root, pero sus archivos los encuentras en /.
+    output: |-
+      Filesystem      Size  Used Avail Use% Mounted on
+      /dev/root        48G   48G     0 100% /
+    after:
+      - when: espacio-libre
+        output: |-
+          Filesystem      Size  Used Avail Use% Mounted on
+          /dev/root        48G  9.8G   38G  21% /
   - id: df
     match:
-      - 'df( -[hT]+)*( /)?'
+      - 'df( -[hT]+)*'
     example: df -h
     reveals: disco-al-100
     why: df dice cuánto espacio queda en cada sistema de archivos. La opción -h muestra los tamaños en K, M y G en lugar de bloques.
@@ -90,9 +104,146 @@ commands:
           /dev/sda15      105M  6.1M   99M   6% /boot/efi
           /dev/sdb1        16G  2.1G   13G  14% /mnt
           tmpfs           794M   12K  794M   1% /run/user/1000
+  - id: du-device
+    match:
+      - '(sudo )?du( (-sh|-hs|-s -h|-h -s))? /dev/root/?'
+    example: du -sh /dev/root
+    why: /dev/root es el nombre del disco, no una carpeta. du mide carpetas, así que necesita lo que df pone en la columna Mounted on. Para este disco es /.
+    output: |-
+      du: cannot access '/dev/root': No such file or directory
+  - id: du-device-glob
+    match:
+      - '(sudo )?du( (-sh|-hs|-s -h|-h -s))? /dev/root/\*'
+    example: du -sh /dev/root/*
+    why: /dev/root es el nombre del disco, no una carpeta, así que no hay nada dentro que medir. Sus archivos están en la ruta que df pone en Mounted on, que es /.
+    output: |-
+      du: cannot access '/dev/root/*': No such file or directory
+  - id: du-no-space
+    match:
+      - '(sudo )?du -sh/dev/root/\*'
+    example: du -sh/dev/root/*
+    why: Falta un espacio entre -sh y la ruta, y por eso du leyó la ruta como si fueran más opciones. Además, /dev/root es el nombre del disco. La carpeta que le toca es la de Mounted on.
+    output: |-
+      du: invalid option -- '/'
+      du: invalid maximum depth ‘ev/root/*’
+      Try 'du --help' for more information.
+  - id: du-here
+    match:
+      - '(sudo )?du'
+    example: du
+    why: Sin una ruta, du mide la carpeta donde estás, que es tu carpeta personal, y lista cada subcarpeta en KB. Ahí no está el problema. Dile qué carpeta medir, empezando por la raíz.
+    output: |-
+      4       ./.cache
+      8       ./.ssh
+      44      .
+  - id: du-here-total
+    match:
+      - '(sudo )?du (-sh|-hs|-s -h|-h -s)( \.| ~)?'
+    example: du -sh
+    why: Sin una ruta, du mide la carpeta donde estás, que es tu carpeta personal. Son 44K, así que el problema está en otra parte. Dile qué carpeta medir, empezando por la raíz.
+    output: |-
+      44K     .
+  - id: du-total
+    match:
+      - 'sudo du (-sh|-hs|-s -h|-h -s) /'
+    example: sudo du -sh /
+    why: Es el total de todo el sistema, y eso ya te lo decía df. Para saber quién lo ocupa, pídele el tamaño de cada carpeta con un * al final de la ruta.
+    output: |-
+      46G     /
+    after:
+      - when: espacio-libre
+        output: |-
+          8.0G    /
+  - id: du-var-total
+    match:
+      - 'sudo du (-sh|-hs|-s -h|-h -s) /var/?'
+    example: sudo du -sh /var
+    why: Confirma que /var es la grande, pero no dice qué hay dentro. Agrega /* para ver cada una de sus carpetas.
+    output: |-
+      39G     /var
+    after:
+      - when: espacio-libre
+        output: |-
+          1.1G    /var
+  - id: du-log-total
+    match:
+      - 'sudo du (-sh|-hs|-s -h|-h -s) /var/log/?'
+    example: sudo du -sh /var/log
+    why: Los logs son casi todo lo que ocupa /var. Agrega /* para ver de cuál se trata.
+    output: |-
+      38G     /var/log
+    after:
+      - when: espacio-libre
+        output: |-
+          313M    /var/log
+  - id: du-jobrunner
+    match:
+      - 'sudo du (-sh|-hs|-s -h|-h -s) /var/log/jobrunner/?'
+    example: sudo du -sh /var/log/jobrunner
+    reveals: culpable
+    why: La carpeta de logs de jobrunner ocupa casi todo el disco. Falta saber por qué creció tanto.
+    output: |-
+      38G     /var/log/jobrunner
+    after:
+      - when: espacio-libre
+        output: |-
+          4.0K    /var/log/jobrunner
+  - id: du-root-nosudo
+    match:
+      - 'du (-sh|-hs|-s -h|-h -s) /\*'
+    example: du -sh /*
+    why: Sin sudo, du avisa de cada carpeta que no puede leer y la deja fuera del total, así que esconde justo la que buscas. Aquí ves solo algunos de esos avisos. Antepón sudo.
+    output: |-
+      du: cannot read directory '/boot/efi': Permission denied
+      du: cannot read directory '/etc/ssl/private': Permission denied
+      du: cannot read directory '/lost+found': Permission denied
+      du: cannot read directory '/root': Permission denied
+      du: cannot read directory '/var/log/private': Permission denied
+      du: cannot read directory '/var/log/jobrunner': Permission denied
+      0       /bin
+      182M    /boot
+      0       /dev
+      6.4M    /etc
+      48K     /home
+      0       /lib
+      4.0K    /lost+found
+      2.1G    /mnt
+      4.0K    /opt
+      0       /proc
+      4.0K    /root
+      1.2M    /run
+      0       /sbin
+      0       /sys
+      56K     /tmp
+      4.6G    /usr
+      1.1G    /var
+  - id: du-var-nosudo
+    match:
+      - 'du (-sh|-hs|-s -h|-h -s) /var/\*'
+    example: du -sh /var/*
+    why: Sin sudo, du avisa de cada carpeta que no puede leer y la deja fuera del total, así que esconde justo la que buscas. Aquí ves solo algunos de esos avisos. Antepón sudo.
+    output: |-
+      du: cannot read directory '/var/cache/ldconfig': Permission denied
+      du: cannot read directory '/var/cache/apt/archives/partial': Permission denied
+      du: cannot read directory '/var/lib/private': Permission denied
+      du: cannot read directory '/var/log/private': Permission denied
+      du: cannot read directory '/var/log/jobrunner': Permission denied
+      du: cannot read directory '/var/spool/rsyslog': Permission denied
+      2.3M    /var/backups
+      312M    /var/cache
+      4.0K    /var/crash
+      420M    /var/lib
+      4.0K    /var/local
+      0       /var/lock
+      313M    /var/log
+      4.0K    /var/mail
+      4.0K    /var/opt
+      0       /var/run
+      48K     /var/spool
+      8.0K    /var/tmp
   - id: du-root
     match:
-      - 'sudo du -sh /\*( 2>/dev/null)?'
+      - 'sudo du (-sh|-hs|-s -h|-h -s) /\*( 2>/dev/null)?'
     example: sudo du -sh /*
     why: du mide cuánto ocupa cada carpeta. Empezar por la raíz te dice en qué rama buscar; aquí casi todo está en /var.
     output: |-
@@ -113,9 +264,29 @@ commands:
       56K     /tmp
       4.6G    /usr
       39G     /var
+    after:
+      - when: espacio-libre
+        output: |-
+          0       /bin
+          182M    /boot
+          0       /dev
+          6.4M    /etc
+          48K     /home
+          0       /lib
+          16K     /lost+found
+          2.1G    /mnt
+          4.0K    /opt
+          0       /proc
+          52K     /root
+          1.2M    /run
+          0       /sbin
+          0       /sys
+          56K     /tmp
+          4.6G    /usr
+          1.1G    /var
   - id: du-var
     match:
-      - 'sudo du -sh /var/\*'
+      - 'sudo du (-sh|-hs|-s -h|-h -s) /var/\*'
     example: sudo du -sh /var/*
     why: Bajas un nivel y la carpeta grande vuelve a aparecer. Casi siempre, cuando /var crece de golpe, el culpable es un log.
     output: |-
@@ -131,6 +302,21 @@ commands:
       0       /var/run
       48K     /var/spool
       8.0K    /var/tmp
+    after:
+      - when: espacio-libre
+        output: |-
+          2.3M    /var/backups
+          312M    /var/cache
+          4.0K    /var/crash
+          420M    /var/lib
+          4.0K    /var/local
+          0       /var/lock
+          313M    /var/log
+          4.0K    /var/mail
+          4.0K    /var/opt
+          0       /var/run
+          48K     /var/spool
+          8.0K    /var/tmp
   - id: du-log-sorted
     match:
       - 'sudo du -sh /var/log/\* \| sort -h'
@@ -169,7 +355,7 @@ commands:
           312M    /var/log/journal
   - id: du-log
     match:
-      - 'sudo du -sh /var/log/\*'
+      - 'sudo du (-sh|-hs|-s -h|-h -s) /var/log/\*'
     example: sudo du -sh /var/log/*
     reveals: culpable
     why: du -sh resume cada carpeta en una línea. Con sudo puede entrar a las carpetas que tu usuario no puede leer, así que no se salta ninguna.
@@ -205,7 +391,7 @@ commands:
           24K     /var/log/wtmp
   - id: du-nosudo
     match:
-      - 'du -sh /var/log/\*'
+      - 'du (-sh|-hs|-s -h|-h -s) /var/log/\*'
     example: du -sh /var/log/*
     why: Sin sudo, du no puede entrar a las carpetas de otros usuarios y se salta justo las que te interesan. Para medir todo el disco, antepón sudo.
     output: |-
@@ -224,6 +410,13 @@ commands:
       236K    /var/log/syslog
       8.0K    /var/log/unattended-upgrades
       24K     /var/log/wtmp
+  - id: ls-log
+    match:
+      - '(sudo )?ls /var/log/?'
+    example: ls /var/log
+    why: ls dice qué hay en la carpeta, pero no cuánto ocupa. Ya ves que jobrunner tiene su propia carpeta de logs. Para medirlas usa du.
+    output: |-
+      alternatives.log  apt  auth.log  btmp  cloud-init.log  dpkg.log  jobrunner  journal  kern.log  private  syslog  unattended-upgrades  wtmp
   - id: ls-jobrunner
     match:
       - 'sudo ls -[a-zA-Z]*l[a-zA-Z]* /var/log/jobrunner/?'

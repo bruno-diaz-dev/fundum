@@ -71,6 +71,36 @@ describe('lab engine', () => {
     expect(s.found).toEqual(['lleno']);
   });
 
+  it('does not call the right tool unhelpful when it is written another way', () => {
+    const s = play('df --total', 'sudo df', 'cd /var/log');
+    expect(s.unhelpful).toBe(0);
+    expect(s.history.map((e) => e.kind)).toEqual(['close', 'close', 'place']);
+    expect(s.found).toEqual([]);
+  });
+
+  it('sorts du sizes through sort -h, with errors first', () => {
+    const du: Lab = {
+      ...lab,
+      commands: [
+        {
+          id: 'du',
+          match: ['du -sh x'],
+          example: 'du -sh x',
+          output: "4.0K a\ndu: cannot read directory 'z': Permission denied\n39G v\n0 b\n1.2M c",
+          after: [],
+          why: 'du mide cada carpeta.',
+        },
+      ],
+    };
+    const sorted = (input: string) => {
+      const last = run(du, initialState(), input).history.at(-1);
+      return last?.kind === 'command' ? last.output.split('\n') : [];
+    };
+    const error = "du: cannot read directory 'z': Permission denied";
+    expect(sorted('du -sh x | sort -h')).toEqual([error, '0 b', '4.0K a', '1.2M c', '39G v']);
+    expect(sorted('du -sh x | sort -hr')).toEqual([error, '39G v', '1.2M c', '4.0K a', '0 b']);
+  });
+
   it('switches to the output that applies after a finding', () => {
     const s = play('df', 'sudo truncate -s 0 big', 'df');
     const last = s.history.at(-1);

@@ -94,7 +94,17 @@ const [user] = lab.host.split('@');
 
 <script type="application/json" data-lab-json set:html={JSON.stringify(lab).replace(/</g, '\\u003c')} />
 <script>
-  import { HELP, UNHELPFUL, initialState, openHint, run, type Entry, type LabState } from '../lib/lab/engine';
+  import {
+    HELP,
+    PLACE,
+    UNHELPFUL,
+    closeText,
+    initialState,
+    openHint,
+    run,
+    type Entry,
+    type LabState,
+  } from '../lib/lab/engine';
   import { markDone } from '../scripts/progress';
   import type { Lab } from '../schema/lab';
 
@@ -138,6 +148,12 @@ const [user] = lab.host.split('@');
     return node;
   };
 
+  function noteText(e: Exclude<Entry, { kind: 'command' }>): string {
+    if (e.kind === 'help') return HELP;
+    if (e.kind === 'place') return PLACE;
+    return e.kind === 'close' ? closeText(e.tool) : UNHELPFUL;
+  }
+
   function entryNode(e: Entry): HTMLElement {
     const box = el('div', 'entry');
     const cmd = el('div', 'cmd');
@@ -153,7 +169,7 @@ const [user] = lab.host.split('@');
         box.append(line);
       }
     } else {
-      box.append(el('p', 'note', e.kind === 'help' ? HELP : UNHELPFUL));
+      box.append(el('p', 'note', noteText(e)));
     }
     return box;
   }
