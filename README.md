@@ -39,6 +39,13 @@ unrelated commands get the "unhelpful" answer.
 Outputs are written to match the versions in `testedWith`. Generating them from real containers in CI is on the
 roadmap.
 
+## Publishing
+
+Every push to `main` that passes CI is published to https://fundum.pages.dev by the `deploy` job in
+`.github/workflows/ci.yml`. It needs two repository secrets: `CLOUDFLARE_API_TOKEN`, limited to editing Cloudflare Pages,
+and `CLOUDFLARE_ACCOUNT_ID`. Do not run `wrangler` inside this repository: its autoconfig adds a server adapter, and
+Fundum is a static site.
+
 ## Known notes
 
 `npm audit` reports advisories in `css-what` and `domutils`, pulled in by `svgo` through Astro. They only run at build
