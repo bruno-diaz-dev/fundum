@@ -142,6 +142,14 @@ describe('lab engine', () => {
     expect(last?.kind === 'command' && last.why).toBe('Sin espacio, el servicio vuelve a caer.');
   });
 
+  it('skips a command until what it is given has happened', () => {
+    const again = { ...lab.commands[0]!, id: 'df-otra-vez', output: 'otra salida', given: { found: [], ran: ['df'] } };
+    const staged = { ...lab, commands: [again, ...lab.commands] };
+    const first = run(staged, initialState(), 'df -h');
+    expect(first.history.at(-1)).not.toMatchObject({ output: 'otra salida' });
+    expect(run(staged, first, 'df -h').history.at(-1)).toMatchObject({ output: 'otra salida' });
+  });
+
   it('guides with one question and one command at a time', () => {
     const step = (...inputs: string[]) => guideStep(lab, play(...inputs));
     expect(step()).toMatchObject({ number: 1, question: '¿Cuánto espacio queda?', command: 'df -h' });

@@ -1,4 +1,4 @@
-import { firstMatch, normalize, type Lab } from '../../schema/lab';
+import { firstMatch, normalize, type Lab, type LabCommand } from '../../schema/lab';
 
 /** What the learner sees after each input. */
 export type Entry =
@@ -48,9 +48,10 @@ export function run(lab: Lab, state: LabState, raw: string): LabState {
   if (input === 'clear') return { ...state, history: [] };
   if (input === 'help') return { ...state, history: [...state.history, { kind: 'help', input }] };
 
-  const exact = firstMatch(lab.commands, input);
+  const available = lab.commands.filter((c) => isAvailable(c, state));
+  const exact = firstMatch(available, input);
   const unsorted = exact === undefined ? /^((?:sudo )?du .+?) ?\| ?sort -(h|hr|rh)$/.exec(input) : null;
-  const id = unsorted ? firstMatch(lab.commands, unsorted[1]!) : exact;
+  const id = unsorted ? firstMatch(available, unsorted[1]!) : exact;
   const command = lab.commands.find((c) => c.id === id);
   if (!command) {
     const tool = toolOf(input);
@@ -89,6 +90,11 @@ export function run(lab: Lab, state: LabState, raw: string): LabState {
     ran: isBlocked ? state.ran : [...state.ran, command.id],
     solved: lab.findings.every((f) => found.includes(f.id)),
   };
+}
+
+function isAvailable(command: LabCommand, state: LabState): boolean {
+  const { found = [], ran = [] } = command.given ?? {};
+  return found.every((id) => state.found.includes(id)) && ran.every((id) => state.ran.includes(id));
 }
 
 export interface GuideStep {

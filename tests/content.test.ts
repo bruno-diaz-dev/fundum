@@ -70,6 +70,43 @@ describe('disk-full lab', () => {
   });
 });
 
+describe('service-down lab', () => {
+  const lab = labs.find((l) => l.slug === 'servicio-no-arranca')!.data;
+  const last = (...inputs: string[]) => inputs.reduce((s, i) => run(lab, s, i), initialState()).history.at(-1)!;
+  const firstFix = [
+    'journalctl -u reportes',
+    'ls -l /etc/reportes',
+    'sudo chown root:reportes /etc/reportes/reportes.conf',
+  ];
+
+  it.each([
+    'sudo journalctl -u reportes.service -n 20 --no-pager',
+    'journalctl -u reportes --since today',
+    'journalctl -u reportes -p err',
+    'sudo chmod 644 /etc/reportes/reportes.conf',
+    'sudo chmod 777 /etc/reportes/reportes.conf',
+    'sudo chgrp reportes /etc/reportes/reportes.conf',
+    'sudo apt install -y jq',
+    'sudo -u reportes /opt/reportes/run.sh',
+  ])('answers what a learner tries: %s', (input) => {
+    expect(last(input).kind).toBe('command');
+  });
+
+  it('shows the second failure only after the first one is fixed and the service restarted', () => {
+    expect(last(...firstFix, 'systemctl status reportes')).not.toHaveProperty('found');
+    expect(last(...firstFix, 'sudo systemctl restart reportes', 'systemctl status reportes')).toMatchObject({
+      found: 'segundo-error',
+    });
+  });
+
+  it('does not accept opening the file to everyone as a fix', () => {
+    const open = [...firstFix.slice(0, 2), 'sudo chmod 644 /etc/reportes/reportes.conf'];
+    expect(last(...open, 'sudo -u reportes cat /etc/reportes/reportes.conf')).toMatchObject({
+      output: 'cat: /etc/reportes/reportes.conf: Permission denied',
+    });
+  });
+});
+
 describe('labs only ask for what was taught', () => {
   const moduleOrder = new Map(modules.map((m) => [m.id, m.order]));
   const position = (i: { module: string; data: { order: number } }) => moduleOrder.get(i.module)! * 1000 + i.data.order;
@@ -107,6 +144,20 @@ describe.each(labs.map((l) => [`${l.module}/${l.slug}`, l.data] as const))('lab 
     for (let i = 0; i < 50 && !state.solved; i++) state = run(lab, state, guideStep(lab, state)!.command);
     expect(state.solved).toBe(true);
     expect(state.unhelpful).toBe(0);
+  });
+
+  it('can always be finished with the guide, whatever was typed before', () => {
+    let seed = 7;
+    const random = (n: number) => (seed = (seed * 16807) % 2147483647) % n;
+    for (let round = 0; round < 200; round++) {
+      let state = initialState();
+      for (let i = random(25); i > 0; i--) {
+        state = run(lab, state, lab.commands[random(lab.commands.length)]!.example);
+      }
+      const typed = state.history.map((e) => e.input).join('\n');
+      for (let i = 0; i < 50 && !state.solved; i++) state = run(lab, state, guideStep(lab, state)!.command);
+      expect(state.solved, typed).toBe(true);
+    }
   });
 
   it('runs every example without an unhelpful answer', () => {

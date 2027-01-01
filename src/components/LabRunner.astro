@@ -11,7 +11,7 @@ const { id, number, moduleTitle, lab } = Astro.props;
 const [user] = lab.host.split('@');
 ---
 
-<div class="lab" data-lab-id={id} data-mode="guided" data-started="false">
+<div class="lab" data-lab-id={id} data-mode={lab.opensIn} data-started="false">
   <aside class="brief">
     <div>
       <p class="crumb mono">
@@ -22,10 +22,10 @@ const [user] = lab.host.split('@');
     </div>
 
     <div class="mode" role="group" aria-label="Modo del lab">
-      <button type="button" data-set-mode="guided" aria-pressed="true">
+      <button type="button" data-set-mode="guided" aria-pressed={lab.opensIn === 'guided'}>
         Guiado
       </button>
-      <button type="button" data-set-mode="challenge" aria-pressed="false">
+      <button type="button" data-set-mode="challenge" aria-pressed={lab.opensIn === 'challenge'}>
         Reto
       </button>
     </div>
@@ -152,7 +152,7 @@ const [user] = lab.host.split('@');
   interface Saved {
     inputs: string[];
     hints: number;
-    /** Missing in progress saved before guided mode existed. */
+    /** Missing until the learner picks one: the lab decides. */
     mode?: 'guided' | 'challenge';
   }
   const load = (): Saved => {
@@ -239,7 +239,7 @@ const [user] = lab.host.split('@');
       const index = Number(li.dataset.hint);
       li.dataset.state = index < state.hints ? 'open' : index === state.hints ? 'next' : 'locked';
     });
-    const mode = saved.mode ?? 'guided';
+    const mode = saved.mode ?? lab.opensIn;
     root.dataset.mode = mode;
     root.dataset.started = String(state.found.length > 0);
     root.querySelectorAll<HTMLElement>('[data-set-mode]').forEach((b) => {

@@ -1,0 +1,1091 @@
+order: 10
+title: El servicio que no arranca
+minutes: 30
+summary: Un servicio que no volvió después de un mantenimiento, y una falla que tapa a otra.
+scenario: Anoche soporte detuvo el servicio reportes de vm-jobs-01 para darle mantenimiento al servidor. Cuando quiso levantarlo, ya no arrancó. Averigua por qué, arréglalo sin darle más permisos de los que necesita y déjalo trabajando.
+opensIn: challenge
+host: admin@vm-jobs-01
+findings:
+  - id: primer-error
+    prompt: Lo que dijo el programa antes de caerse
+    text: reportes no puede leer su configuración, /etc/reportes/reportes.conf.
+    guide:
+      question: ¿Qué dijo el programa antes de caerse?
+      help: Empieza por el estado del servicio. Si ahí solo habla systemd, busca en el journal la primera línea de error que escribió el programa, run.sh.
+      steps:
+        - status
+        - journal
+  - id: grupo-mal
+    prompt: Por qué no pudo hacer lo que intentaba
+    text: reportes.conf es de root y del grupo root, así que el usuario reportes se queda sin acceso.
+    guide:
+      question: ¿Por qué no puede leer ese archivo?
+      help: Mira de quién es el archivo y qué puede hacer cada quien. El servicio corre con el usuario reportes, así que busca qué permisos le tocan a él.
+      steps:
+        - ls-conf
+  - id: config-legible
+    prompt: Darle al servicio solo el acceso que necesita
+    text: El grupo del archivo ahora es reportes, y el servicio puede leerlo sin abrirlo a los demás.
+    guide:
+      question: ¿Cómo le das acceso sin abrirlo a todos?
+      help: El grupo ya tiene permiso de lectura, pero es el grupo equivocado. Cámbialo por el del servicio y deja a root como dueño.
+      steps:
+        - chown
+  - id: segundo-error
+    prompt: Qué pasa al volver a intentarlo
+    text: El servicio ya lee su configuración, pero ahora falla porque no encuentra jq.
+    guide:
+      question: ¿Ya arranca?
+      help: Reinícialo y no te fíes de que no se queje. Vuelve a leer sus últimas líneas y compara el error con el de antes.
+      steps:
+        - restart-retry
+        - journal-second-n20
+  - id: por-que-falta
+    prompt: Qué cambió en el servidor durante el mantenimiento
+    text: Al quitar yq, apt autoremove se llevó también jq, que reportes usaba sin que apt lo supiera.
+    guide:
+      question: ¿Por qué falta algo que antes estaba?
+      help: apt anota lo que instala y lo que quita en /var/log/apt/history.log. Busca qué pasó con jq la noche del mantenimiento.
+      steps:
+        - history
+  - id: jq-instalado
+    prompt: Devolverle lo que le falta
+    text: jq está instalado por su nombre, así que autoremove ya no lo quitará.
+    guide:
+      question: ¿Cómo le devuelves lo que le falta?
+      help: Instala jq por su nombre. Así apt sabe que alguien lo quiere y no lo trata como una dependencia que sobra.
+      steps:
+        - install
+  - id: servicio-arriba
+    prompt: Que el servicio vuelva a trabajar
+    text: reportes volvió a arrancar y está contando los pendientes.
+    guide:
+      question: ¿Cómo vuelve a trabajar el servicio?
+      help: Ya puede leer su configuración y ya tiene jq. Reinícialo y después comprueba con status que siga arriba.
+      steps:
+        - restart-final
+commands:
+  - id: status-up
+    match:
+      - '(sudo )?systemctl status reportes(\.service)?( --no-pager| -l)*'
+    example: systemctl status reportes
+    why: Está activo y ya no se reinicia solo. En las líneas del final el propio programa dice que cargó su configuración y contó los reportes pendientes.
+    given:
+      found:
+        - servicio-arriba
+    output: |-
+      ● reportes.service - Generador de reportes
+           Loaded: loaded (/etc/systemd/system/reportes.service; enabled; preset: enabled)
+           Active: active (running) since Sat 2027-01-02 07:52:05 UTC; 6s ago
+         Main PID: 3342 (run.sh)
+            Tasks: 2 (limit: 9457)
+           Memory: 572.0K (peak: 1.6M)
+              CPU: 11ms
+           CGroup: /system.slice/reportes.service
+                   ├─3342 /bin/bash /opt/reportes/run.sh
+                   └─3345 sleep 60
+
+      Jan 02 07:52:05 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: arrancando
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: 3 reportes pendientes
+  - id: status-second
+    match:
+      - '(sudo )?systemctl status reportes(\.service)?( --no-pager| -l)*'
+    example: systemctl status reportes
+    why: El código cambió de 1 a 127, así que esta es otra falla. El programa ya leyó su configuración y cayó más adelante, en la línea 7.
+    reveals: segundo-error
+    given:
+      ran:
+        - restart-retry
+    output: |-
+      × reportes.service - Generador de reportes
+           Loaded: loaded (/etc/systemd/system/reportes.service; enabled; preset: enabled)
+           Active: failed (Result: exit-code) since Sat 2027-01-02 07:46:25 UTC; 9s ago
+         Duration: 27ms
+          Process: 3210 ExecStart=/opt/reportes/run.sh (code=exited, status=127)
+         Main PID: 3210 (code=exited, status=127)
+              CPU: 24ms
+
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3211]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+  - id: status
+    match:
+      - '(sudo )?systemctl status reportes(\.service)?( --no-pager| -l)*'
+    example: systemctl status reportes
+    why: Está caído desde las 02:14, pero aquí no está la causa. «Repeated too quickly» solo dice que systemd se cansó de intentarlo. Lo que dijo el programa quedó más atrás, en el journal.
+    output: |-
+      × reportes.service - Generador de reportes
+           Loaded: loaded (/etc/systemd/system/reportes.service; enabled; preset: enabled)
+           Active: failed (Result: exit-code) since Sat 2027-01-02 02:14:10 UTC; 5h 27min ago
+         Duration: 3ms
+          Process: 1879 ExecStart=/opt/reportes/run.sh (code=exited, status=1/FAILURE)
+         Main PID: 1879 (code=exited, status=1/FAILURE)
+              CPU: 2ms
+
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+  - id: journal-up-n20
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)? -n ?20( --no-pager)?'
+    example: journalctl -u reportes -n 20
+    why: Al final está el arranque bueno, con la configuración cargada y los reportes contados. Lo anterior es la historia de las dos fallas.
+    given:
+      found:
+        - servicio-arriba
+    output: |-
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3207]: arrancando
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3207]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3208]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 2.
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: arrancando
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3211]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+      Jan 02 07:52:05 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: arrancando
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: 3 reportes pendientes
+  - id: journal-second-n20
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)? -n ?20( --no-pager)?'
+    example: journalctl -u reportes -n 20
+    why: Ya carga la configuración, así que el primer arreglo sirvió. Ahora se detiene en la línea 7 porque no encuentra el programa jq.
+    reveals: segundo-error
+    given:
+      ran:
+        - restart-retry
+    output: |-
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 1.
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3207]: arrancando
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3207]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3208]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 2.
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: arrancando
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3211]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+  - id: journal-n20
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)? -n ?20( --no-pager)?'
+    example: journalctl -u reportes -n 20
+    why: Busca el primer error y quién lo dice. systemd solo sabe que el proceso terminó. El programa, run.sh, dice que no pudo leer su archivo de configuración.
+    reveals: primer-error
+    output: |-
+      Jan 02 02:14:07 vm-jobs-01 run.sh[1874]: arrancando
+      Jan 02 02:14:07 vm-jobs-01 run.sh[1874]: /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+      Jan 02 02:14:07 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=1/FAILURE
+      Jan 02 02:14:07 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 1.
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 02:14:08 vm-jobs-01 run.sh[1877]: arrancando
+      Jan 02 02:14:08 vm-jobs-01 run.sh[1877]: /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=1/FAILURE
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 2.
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 02:14:09 vm-jobs-01 run.sh[1879]: arrancando
+      Jan 02 02:14:09 vm-jobs-01 run.sh[1879]: /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=1/FAILURE
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+  - id: journal-up-n10
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)? -n( ?10)?( --no-pager)?'
+    example: journalctl -u reportes -n 10
+    why: Al final está el arranque bueno, con la configuración cargada y los reportes contados. Lo anterior es la historia de las dos fallas.
+    given:
+      found:
+        - servicio-arriba
+    output: |-
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+      Jan 02 07:52:05 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: arrancando
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: 3 reportes pendientes
+  - id: journal-second-n10
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)? -n( ?10)?( --no-pager)?'
+    example: journalctl -u reportes -n 10
+    why: Ya carga la configuración, así que el primer arreglo sirvió. Ahora se detiene en la línea 7 porque no encuentra el programa jq.
+    reveals: segundo-error
+    given:
+      ran:
+        - restart-retry
+    output: |-
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: arrancando
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3211]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+  - id: journal-n10
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)? -n( ?10)?( --no-pager)?'
+    example: journalctl -u reportes -n 10
+    why: Busca el primer error y quién lo dice. systemd solo sabe que el proceso terminó. El programa, run.sh, dice que no pudo leer su archivo de configuración.
+    reveals: primer-error
+    output: |-
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 2.
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 02:14:09 vm-jobs-01 run.sh[1879]: arrancando
+      Jan 02 02:14:09 vm-jobs-01 run.sh[1879]: /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=1/FAILURE
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+  - id: journal-up
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)?( -e| -b| --no-pager| -n ?([6-9][0-9]|[1-9][0-9]{2,})| --since[= ]["'']?(today|yesterday|([6-9]|1[0-9]) hours? ago)["'']?)*'
+    example: journalctl -u reportes
+    why: Al final está el arranque bueno, con la configuración cargada y los reportes contados. Lo anterior es la historia de las dos fallas.
+    given:
+      found:
+        - servicio-arriba
+    output: |-
+      Jan 02 02:03:11 vm-jobs-01 run.sh[913]: 0 reportes pendientes
+      Jan 02 02:04:02 vm-jobs-01 systemd[1]: Stopping reportes.service - Generador de reportes...
+      Jan 02 02:04:02 vm-jobs-01 systemd[1]: reportes.service: Deactivated successfully.
+      Jan 02 02:04:02 vm-jobs-01 systemd[1]: Stopped reportes.service - Generador de reportes.
+      Jan 02 02:14:07 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 02:14:07 vm-jobs-01 run.sh[1874]: arrancando
+      Jan 02 02:14:07 vm-jobs-01 run.sh[1874]: /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+      Jan 02 02:14:07 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=1/FAILURE
+      Jan 02 02:14:07 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 1.
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 02:14:08 vm-jobs-01 run.sh[1877]: arrancando
+      Jan 02 02:14:08 vm-jobs-01 run.sh[1877]: /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=1/FAILURE
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 2.
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 02:14:09 vm-jobs-01 run.sh[1879]: arrancando
+      Jan 02 02:14:09 vm-jobs-01 run.sh[1879]: /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=1/FAILURE
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:20 vm-jobs-01 run.sh[3204]: arrancando
+      Jan 02 07:46:20 vm-jobs-01 run.sh[3204]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:20 vm-jobs-01 run.sh[3205]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 1.
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3207]: arrancando
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3207]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3208]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 2.
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: arrancando
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3211]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+      Jan 02 07:52:05 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: arrancando
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: 3 reportes pendientes
+  - id: journal-second
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)?( -e| -b| --no-pager| -n ?([6-9][0-9]|[1-9][0-9]{2,})| --since[= ]["'']?(today|yesterday|([6-9]|1[0-9]) hours? ago)["'']?)*'
+    example: journalctl -u reportes
+    why: Las fallas de las 02:14 son las de antes. Mira las de las 07:46. Ya carga la configuración y ahora se detiene porque no encuentra el programa jq.
+    reveals: segundo-error
+    given:
+      ran:
+        - restart-retry
+    output: |-
+      Jan 02 02:03:11 vm-jobs-01 run.sh[913]: 0 reportes pendientes
+      Jan 02 02:04:02 vm-jobs-01 systemd[1]: Stopping reportes.service - Generador de reportes...
+      Jan 02 02:04:02 vm-jobs-01 systemd[1]: reportes.service: Deactivated successfully.
+      Jan 02 02:04:02 vm-jobs-01 systemd[1]: Stopped reportes.service - Generador de reportes.
+      Jan 02 02:14:07 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 02:14:07 vm-jobs-01 run.sh[1874]: arrancando
+      Jan 02 02:14:07 vm-jobs-01 run.sh[1874]: /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+      Jan 02 02:14:07 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=1/FAILURE
+      Jan 02 02:14:07 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 1.
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 02:14:08 vm-jobs-01 run.sh[1877]: arrancando
+      Jan 02 02:14:08 vm-jobs-01 run.sh[1877]: /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=1/FAILURE
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 2.
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 02:14:09 vm-jobs-01 run.sh[1879]: arrancando
+      Jan 02 02:14:09 vm-jobs-01 run.sh[1879]: /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=1/FAILURE
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:20 vm-jobs-01 run.sh[3204]: arrancando
+      Jan 02 07:46:20 vm-jobs-01 run.sh[3204]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:20 vm-jobs-01 run.sh[3205]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 1.
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3207]: arrancando
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3207]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3208]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 2.
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: arrancando
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3211]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+  - id: journal
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)?( -e| -b| --no-pager| -n ?([6-9][0-9]|[1-9][0-9]{2,})| --since[= ]["'']?(today|yesterday|([6-9]|1[0-9]) hours? ago)["'']?)*'
+    example: journalctl -u reportes
+    why: Busca el primer error y quién lo dice. systemd solo sabe que el proceso terminó. El programa, run.sh, dice que no pudo leer su archivo de configuración.
+    reveals: primer-error
+    output: |-
+      Jan 02 02:03:11 vm-jobs-01 run.sh[913]: 0 reportes pendientes
+      Jan 02 02:04:02 vm-jobs-01 systemd[1]: Stopping reportes.service - Generador de reportes...
+      Jan 02 02:04:02 vm-jobs-01 systemd[1]: reportes.service: Deactivated successfully.
+      Jan 02 02:04:02 vm-jobs-01 systemd[1]: Stopped reportes.service - Generador de reportes.
+      Jan 02 02:14:07 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 02:14:07 vm-jobs-01 run.sh[1874]: arrancando
+      Jan 02 02:14:07 vm-jobs-01 run.sh[1874]: /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+      Jan 02 02:14:07 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=1/FAILURE
+      Jan 02 02:14:07 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 1.
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 02:14:08 vm-jobs-01 run.sh[1877]: arrancando
+      Jan 02 02:14:08 vm-jobs-01 run.sh[1877]: /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=1/FAILURE
+      Jan 02 02:14:08 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 2.
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 02:14:09 vm-jobs-01 run.sh[1879]: arrancando
+      Jan 02 02:14:09 vm-jobs-01 run.sh[1879]: /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=1/FAILURE
+      Jan 02 02:14:09 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+  - id: journal-near-up
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)? --since[= ]["'']?([0-9]+ ?(m|min|minutes?) ago|[1-5] ?(h|hours?) ago)["'']?'
+    example: journalctl -u reportes --since "10 min ago"
+    why: Al final está el arranque bueno, con la configuración cargada y los reportes contados. Lo anterior es la historia de las dos fallas.
+    given:
+      found:
+        - servicio-arriba
+    output: |-
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:20 vm-jobs-01 run.sh[3204]: arrancando
+      Jan 02 07:46:20 vm-jobs-01 run.sh[3204]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:20 vm-jobs-01 run.sh[3205]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 1.
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3207]: arrancando
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3207]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3208]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 2.
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: arrancando
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3211]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+      Jan 02 07:52:05 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: arrancando
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:52:05 vm-jobs-01 run.sh[3342]: 3 reportes pendientes
+  - id: journal-near-second
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)? --since[= ]["'']?([0-9]+ ?(m|min|minutes?) ago|[1-5] ?(h|hours?) ago)["'']?'
+    example: journalctl -u reportes --since "10 min ago"
+    why: Solo lo que pasó desde tu reinicio. Ya carga la configuración y ahora se detiene porque no encuentra el programa jq.
+    reveals: segundo-error
+    given:
+      ran:
+        - restart-retry
+    output: |-
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:20 vm-jobs-01 run.sh[3204]: arrancando
+      Jan 02 07:46:20 vm-jobs-01 run.sh[3204]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:20 vm-jobs-01 run.sh[3205]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:20 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 1.
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3207]: arrancando
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3207]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:22 vm-jobs-01 run.sh[3208]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:22 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 2.
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: Started reportes.service - Generador de reportes.
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: arrancando
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3210]: configuración cargada, salida en /var/lib/reportes/salida
+      Jan 02 07:46:24 vm-jobs-01 run.sh[3211]: /opt/reportes/run.sh: line 7: jq: command not found
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Main process exited, code=exited, status=127/n/a
+      Jan 02 07:46:24 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Scheduled restart job, restart counter is at 3.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Start request repeated too quickly.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: reportes.service: Failed with result 'exit-code'.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+  - id: journal-near
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)? --since[= ]["'']?([0-9]+ ?(m|min|minutes?) ago|[1-5] ?(h|hours?) ago)["'']?'
+    example: journalctl -u reportes --since "10 min ago"
+    why: No hay nada porque el servicio cayó a las 02:14, hace más de cinco horas. Que no salga nada no significa que no haya logs, significa que tu filtro empieza después del problema.
+    output: '-- No entries --'
+  - id: journal-err-second
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)? -p ?(err|3)( --no-pager)?'
+    example: journalctl -u reportes -p err
+    why: Solo sale la queja de systemd. El programa no le dice al journal qué tan graves son sus líneas, así que su error quedó como información normal y este filtro lo esconde. Quita -p err.
+    given:
+      ran:
+        - restart-retry
+    output: |-
+      Jan 02 02:14:10 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+      Jan 02 07:46:25 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.
+  - id: journal-err
+    match:
+      - '(sudo )?journalctl( -e| --no-pager)* -u ?reportes(\.service)? -p ?(err|3)( --no-pager)?'
+    example: journalctl -u reportes -p err
+    why: Solo sale la queja de systemd. El programa no le dice al journal qué tan graves son sus líneas, así que su error quedó como información normal y este filtro lo esconde. Quita -p err.
+    output: 'Jan 02 02:14:10 vm-jobs-01 systemd[1]: Failed to start reportes.service - Generador de reportes.'
+  - id: is-active
+    match:
+      - '(sudo )?systemctl is-active reportes(\.service)?'
+    example: systemctl is-active reportes
+    why: Confirma en una palabra si el servicio está arriba. Para saber por qué no, hay que leer lo que dijo.
+    output: failed
+    after:
+      - when: servicio-arriba
+        output: active
+  - id: is-enabled
+    match:
+      - '(sudo )?systemctl is-enabled reportes(\.service)?'
+    example: systemctl is-enabled reportes
+    why: Está habilitado, así que arrancaría solo al reiniciar el servidor. El problema no es ese, es que arranca y se cae.
+    output: enabled
+  - id: unit
+    match:
+      - '(sudo )?systemctl cat reportes(\.service)?'
+      - '(sudo )?cat /etc/systemd/system/reportes\.service'
+    example: systemctl cat reportes
+    why: La unidad dice qué ejecuta y con qué usuario. Fíjate en User=reportes, porque lo que importa es qué puede leer ese usuario, no tú ni root.
+    output: |-
+      # /etc/systemd/system/reportes.service
+      [Unit]
+      Description=Generador de reportes
+      StartLimitBurst=3
+
+      [Service]
+      User=reportes
+      ExecStart=/opt/reportes/run.sh
+      Restart=on-failure
+      RestartSec=1
+
+      [Install]
+      WantedBy=multi-user.target
+  - id: script
+    match:
+      - '(sudo )?(cat|less) /opt/reportes/run\.sh'
+    example: cat /opt/reportes/run.sh
+    why: Es todo el programa. Los errores dicen el número de línea, así que puedes ver qué intentaba hacer cuando se cayó.
+    output: |-
+      #!/bin/bash
+      set -e
+      echo "arrancando"
+      source /etc/reportes/reportes.conf
+      echo "configuración cargada, salida en $SALIDA"
+      while true; do
+        total=$(jq length "$PENDIENTES")
+        echo "$total reportes pendientes"
+        sleep 60
+      done
+  - id: by-hand-ok
+    match:
+      - 'sudo -u reportes (bash )?/opt/reportes/run\.sh'
+    example: sudo -u reportes /opt/reportes/run.sh
+    why: Ya corre completo. Aquí se cortó con Ctrl+C, porque a mano se queda trabajando en tu terminal. Quien debe mantenerlo arriba es systemd.
+    given:
+      found:
+        - config-legible
+        - jq-instalado
+    output: |-
+      arrancando
+      configuración cargada, salida en /var/lib/reportes/salida
+      3 reportes pendientes
+      ^C
+  - id: by-hand-second
+    match:
+      - 'sudo -u reportes (bash )?/opt/reportes/run\.sh'
+    example: sudo -u reportes /opt/reportes/run.sh
+    why: Correrlo a mano con el mismo usuario del servicio muestra el error sin esperar a systemd. Ya carga la configuración, pero no encuentra el programa jq.
+    reveals: segundo-error
+    given:
+      found:
+        - config-legible
+    output: |-
+      arrancando
+      configuración cargada, salida en /var/lib/reportes/salida
+      /opt/reportes/run.sh: line 7: jq: command not found
+  - id: by-hand
+    match:
+      - 'sudo -u reportes (bash )?/opt/reportes/run\.sh'
+    example: sudo -u reportes /opt/reportes/run.sh
+    why: Correrlo a mano con el mismo usuario del servicio muestra el error sin buscarlo en los logs. No puede leer su archivo de configuración.
+    reveals: primer-error
+    output: |-
+      arrancando
+      /opt/reportes/run.sh: line 4: /etc/reportes/reportes.conf: Permission denied
+  - id: ls-conf-fixed
+    match:
+      - '(sudo )?ls -l[h]? /etc/reportes/reportes\.conf'
+    example: ls -l /etc/reportes/reportes.conf
+    why: Ahora el grupo es reportes, y el grupo puede leer. root sigue siendo el dueño y los demás siguen sin acceso.
+    given:
+      found:
+        - config-legible
+    output: '-rw-r----- 1 root reportes 106 Jan  2 02:12 /etc/reportes/reportes.conf'
+  - id: ls-conf
+    match:
+      - '(sudo )?ls -l[h]? /etc/reportes/reportes\.conf'
+    example: ls -l /etc/reportes/reportes.conf
+    why: El dueño es root y el grupo también es root. El usuario reportes no es ninguno de los dos, así que le tocan los últimos tres permisos, que están vacíos.
+    reveals: grupo-mal
+    requires: primer-error
+    blocked: '-rw-r----- 1 root root 106 Jan  2 02:12 /etc/reportes/reportes.conf'
+    blockedWhy: Todavía no sabes si este archivo tiene algo que ver. Primero averigua qué dijo el servicio antes de caerse y después vuelve a mirarlo.
+    output: '-rw-r----- 1 root root 106 Jan  2 02:12 /etc/reportes/reportes.conf'
+  - id: ls-dir-fixed
+    match:
+      - '(sudo )?ls -l[h]? /etc/reportes/?'
+    example: ls -l /etc/reportes
+    why: Ahora el grupo es reportes, y el grupo puede leer. root sigue siendo el dueño y los demás siguen sin acceso.
+    given:
+      found:
+        - config-legible
+    output: |-
+      total 4
+      -rw-r----- 1 root reportes 106 Jan  2 02:12 reportes.conf
+  - id: ls-dir
+    match:
+      - '(sudo )?ls -l[h]? /etc/reportes/?'
+    example: ls -l /etc/reportes
+    why: El dueño es root y el grupo también es root. El usuario reportes no es ninguno de los dos, así que le tocan los últimos tres permisos, que están vacíos.
+    reveals: grupo-mal
+    requires: primer-error
+    blocked: |-
+      total 4
+      -rw-r----- 1 root root 106 Jan  2 02:12 reportes.conf
+    blockedWhy: Todavía no sabes si este archivo tiene algo que ver. Primero averigua qué dijo el servicio antes de caerse y después vuelve a mirarlo.
+    output: |-
+      total 4
+      -rw-r----- 1 root root 106 Jan  2 02:12 reportes.conf
+  - id: ls-plain
+    match:
+      - '(sudo )?ls /etc/reportes/?'
+    example: ls /etc/reportes
+    why: El archivo existe, así que no es que falte. Para ver de quién es y quién puede leerlo, agrega -l.
+    output: reportes.conf
+  - id: ls-opt
+    match:
+      - '(sudo )?ls -l[h]? /opt/reportes/?'
+    example: ls -l /opt/reportes
+    why: El programa está en su lugar y todos pueden ejecutarlo. Si no pudieran, status mostraría 203/EXEC.
+    output: |-
+      total 4
+      -rwxr-xr-x 1 root root 223 Dec 11 16:20 run.sh
+  - id: conf-sudo
+    match:
+      - 'sudo (cat|less) /etc/reportes/reportes\.conf'
+    example: sudo cat /etc/reportes/reportes.conf
+    why: El contenido está bien, lo que falla es quién puede leerlo. Guarda una contraseña, y por eso no debe quedar abierto para todos.
+    output: |-
+      PENDIENTES=/var/lib/reportes/pendientes.json
+      SALIDA=/var/lib/reportes/salida
+      DB_PASSWORD=solo-de-practica
+  - id: conf
+    match:
+      - '(cat|less) /etc/reportes/reportes\.conf'
+    example: cat /etc/reportes/reportes.conf
+    why: Tú tampoco puedes leerlo, pero eso no importa. La pregunta es si puede el usuario con el que corre el servicio.
+    output: 'cat: /etc/reportes/reportes.conf: Permission denied'
+  - id: as-user
+    match:
+      - 'sudo -u reportes cat /etc/reportes/reportes\.conf'
+    example: sudo -u reportes cat /etc/reportes/reportes.conf
+    why: Es la mejor prueba de un problema de permisos, hacer lo mismo que el servicio con su mismo usuario.
+    output: 'cat: /etc/reportes/reportes.conf: Permission denied'
+    after:
+      - when: config-legible
+        output: |-
+          PENDIENTES=/var/lib/reportes/pendientes.json
+          SALIDA=/var/lib/reportes/salida
+          DB_PASSWORD=solo-de-practica
+  - id: id
+    match:
+      - id reportes
+    example: id reportes
+    why: El servicio corre con este usuario, y solo está en su propio grupo, que también se llama reportes.
+    output: uid=995(reportes) gid=995(reportes) groups=995(reportes)
+  - id: owner-package
+    match:
+      - 'dpkg -S /etc/reportes/reportes\.conf'
+    example: dpkg -S /etc/reportes/reportes.conf
+    why: Ningún paquete lo instaló, así que lo puso una persona. Su fecha con ls -l, las 02:12, cae justo durante el mantenimiento.
+    output: 'dpkg-query: no path found matching pattern /etc/reportes/reportes.conf'
+  - id: chown
+    match:
+      - 'sudo (chown (root)?:reportes|chgrp reportes) /etc/reportes/reportes\.conf'
+    example: sudo chown root:reportes /etc/reportes/reportes.conf
+    why: El grupo ya tenía permiso de lectura, solo era el grupo equivocado. Así el servicio puede leer su configuración, no puede cambiarla y nadie más la ve.
+    reveals: config-legible
+    requires: grupo-mal
+    blocked: ''
+    blockedWhy: El lab todavía no lo aplica. Antes de cambiar permisos, encuentra qué archivo no puede leer el servicio y mira con ls -l cómo está hoy.
+    output: ''
+  - id: chown-nosudo
+    match:
+      - 'chown (root)?:reportes /etc/reportes/reportes\.conf'
+    example: chown root:reportes /etc/reportes/reportes.conf
+    why: El archivo es de root, así que cambiarle el grupo pide privilegios. Antepón sudo.
+    output: "chown: changing ownership of '/etc/reportes/reportes.conf': Operation not permitted"
+  - id: chgrp-nosudo
+    match:
+      - 'chgrp reportes /etc/reportes/reportes\.conf'
+    example: chgrp reportes /etc/reportes/reportes.conf
+    why: El archivo es de root, así que cambiarle el grupo pide privilegios. Antepón sudo.
+    output: "chgrp: changing group of '/etc/reportes/reportes.conf': Operation not permitted"
+  - id: chmod-open
+    match:
+      - 'sudo chmod ([0-7]?[67][0-7][4-7]|[ao]?\+r|o=r) /etc/reportes/reportes\.conf'
+    example: sudo chmod 644 /etc/reportes/reportes.conf
+    why: El lab no lo aplica. El servicio arrancaría, pero cualquier usuario del servidor podría leer la contraseña que guarda este archivo. Los permisos están bien, lo que está mal es de qué grupo es.
+    output: ''
+  - id: chown-owner
+    match:
+      - 'sudo chown reportes(:(reportes)?)? /etc/reportes/reportes\.conf'
+    example: sudo chown reportes:reportes /etc/reportes/reportes.conf
+    why: El lab no lo aplica. Funcionaría, pero el servicio sería dueño de su configuración y podría modificarla. Le basta con leerla, así que deja a root como dueño y cambia solo el grupo.
+    output: ''
+  - id: usermod-root
+    match:
+      - sudo usermod -aG root reportes
+    example: sudo usermod -aG root reportes
+    why: El lab no lo aplica. Funcionaría, pero le daría al servicio acceso a todo lo que puede leer el grupo root. Es más seguro arreglar el archivo que darle más poder al usuario.
+    output: ''
+  - id: restart-final
+    match:
+      - 'sudo systemctl (re)?start reportes(\.service)?'
+    example: sudo systemctl restart reportes
+    why: No imprime nada, igual que cuando fallaba. Comprueba con systemctl status que de verdad siga arriba.
+    reveals: servicio-arriba
+    given:
+      found:
+        - config-legible
+        - jq-instalado
+    output: ''
+  - id: restart-retry
+    match:
+      - 'sudo systemctl (re)?start reportes(\.service)?'
+    example: sudo systemctl restart reportes
+    why: No se quejó, pero eso solo significa que systemd creó el proceso. Pregunta otra vez cómo está y qué dijo.
+    requires: config-legible
+    blocked: ''
+    blockedWhy: No se quejó, pero volvió a caer enseguida, porque la causa sigue ahí. Reiniciar no arregla lo que no has encontrado.
+    output: ''
+  - id: restart-nosudo
+    match:
+      - 'systemctl (re)?start reportes(\.service)?'
+    example: systemctl restart reportes
+    why: Arrancar o detener un servicio cambia el sistema, así que pide privilegios. Antepón sudo.
+    output: |-
+      Failed to restart reportes.service: Interactive authentication required.
+      See system logs and 'systemctl status reportes.service' for details.
+  - id: which-jq
+    match:
+      - which jq|command -v jq
+    example: which jq
+    why: which dice dónde está un programa. Si no imprime nada, no está instalado.
+    output: ''
+    after:
+      - when: jq-instalado
+        output: /usr/bin/jq
+  - id: jq-version
+    match:
+      - 'jq( --version)?'
+    example: jq --version
+    why: jq lee y procesa archivos JSON. El programa lo usa en la línea 7 para contar los reportes pendientes.
+    output: 'jq: command not found'
+    after:
+      - when: jq-instalado
+        output: jq-1.7
+  - id: dpkg-jq
+    match:
+      - dpkg -l jq
+    example: dpkg -l jq
+    why: dpkg sabe qué hay instalado, pero no cuándo se fue lo que ya no está. Para eso está el historial de apt.
+    output: 'dpkg-query: no packages found matching jq'
+    after:
+      - when: jq-instalado
+        output: |-
+          Desired=Unknown/Install/Remove/Purge/Hold
+          | Status=Not/Inst/Conf-files/Unpacked/halF-conf/Half-inst/trig-aWait/Trig-pend
+          |/ Err?=(none)/Reinst-required (Status,Err: uppercase=bad)
+          ||/ Name           Version                Architecture Description
+          +++-==============-======================-============-====================================================
+          ii  jq             1.7.1-3ubuntu0.24.04.4 amd64        lightweight and flexible command-line JSON processor
+  - id: policy-jq
+    match:
+      - '(sudo )?apt policy jq'
+    example: apt policy jq
+    why: Dice si está instalado, qué versión recibirías y de dónde saldría.
+    output: |-
+      jq:
+        Installed: (none)
+        Candidate: 1.7.1-3ubuntu0.24.04.4
+        Version table:
+           1.7.1-3ubuntu0.24.04.4 500
+              500 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages
+              500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages
+           1.7.1-3build1 500
+              500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages
+    after:
+      - when: jq-instalado
+        output: |-
+          jq:
+            Installed: 1.7.1-3ubuntu0.24.04.4
+            Candidate: 1.7.1-3ubuntu0.24.04.4
+            Version table:
+           *** 1.7.1-3ubuntu0.24.04.4 500
+                  500 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages
+                  500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages
+                  100 /var/lib/dpkg/status
+               1.7.1-3build1 500
+                  500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages
+  - id: history
+    match:
+      - '(sudo )?(cat|less|tail -n ?([2-9][0-9]|[1-9][0-9]{2,})) /var/log/apt/history\.log'
+    example: cat /var/log/apt/history.log
+    why: soporte quitó yq, y después autoremove se llevó lo que había llegado como dependencia de yq. Entre eso iba jq. Para apt ya sobraba, porque nadie le dijo que reportes lo usaba.
+    blocked: |2-
+
+      Start-Date: 2027-01-02  02:05:31
+      Commandline: apt remove -y yq
+      Requested-By: soporte (1001)
+      Remove: yq:amd64 (3.1.0-3)
+      End-Date: 2027-01-02  02:05:32
+
+      Start-Date: 2027-01-02  02:06:10
+      Commandline: apt autoremove -y
+      Requested-By: soporte (1001)
+      Remove: libonig5:amd64 (6.9.9-1build1), python3-xmltodict:amd64 (0.13.0-1ubuntu0.24.04.1), libyaml-0-2:amd64 (0.2.5-1build1), python3-argcomplete:amd64 (3.1.4-1ubuntu0.1), python3-yaml:amd64 (6.0.1-2build2), jq:amd64 (1.7.1-3ubuntu0.24.04.4), libjq1:amd64 (1.7.1-3ubuntu0.24.04.4), python3-toml:amd64 (0.10.2-1)
+      End-Date: 2027-01-02  02:06:11
+    reveals: por-que-falta
+    requires: segundo-error
+    blockedWhy: Anota qué cambió durante el mantenimiento. Quitaron yq, y autoremove se llevó ocho paquetes más. Todavía nada dice que reportes use alguno, así que vuelve aquí cuando el servicio te diga qué le falta.
+    output: |2-
+
+      Start-Date: 2027-01-02  02:05:31
+      Commandline: apt remove -y yq
+      Requested-By: soporte (1001)
+      Remove: yq:amd64 (3.1.0-3)
+      End-Date: 2027-01-02  02:05:32
+
+      Start-Date: 2027-01-02  02:06:10
+      Commandline: apt autoremove -y
+      Requested-By: soporte (1001)
+      Remove: libonig5:amd64 (6.9.9-1build1), python3-xmltodict:amd64 (0.13.0-1ubuntu0.24.04.1), libyaml-0-2:amd64 (0.2.5-1build1), python3-argcomplete:amd64 (3.1.4-1ubuntu0.1), python3-yaml:amd64 (6.0.1-2build2), jq:amd64 (1.7.1-3ubuntu0.24.04.4), libjq1:amd64 (1.7.1-3ubuntu0.24.04.4), python3-toml:amd64 (0.10.2-1)
+      End-Date: 2027-01-02  02:06:11
+    after:
+      - when: jq-instalado
+        output: |2-
+
+          Start-Date: 2027-01-02  02:05:31
+          Commandline: apt remove -y yq
+          Requested-By: soporte (1001)
+          Remove: yq:amd64 (3.1.0-3)
+          End-Date: 2027-01-02  02:05:32
+
+          Start-Date: 2027-01-02  02:06:10
+          Commandline: apt autoremove -y
+          Requested-By: soporte (1001)
+          Remove: libonig5:amd64 (6.9.9-1build1), python3-xmltodict:amd64 (0.13.0-1ubuntu0.24.04.1), libyaml-0-2:amd64 (0.2.5-1build1), python3-argcomplete:amd64 (3.1.4-1ubuntu0.1), python3-yaml:amd64 (6.0.1-2build2), jq:amd64 (1.7.1-3ubuntu0.24.04.4), libjq1:amd64 (1.7.1-3ubuntu0.24.04.4), python3-toml:amd64 (0.10.2-1)
+          End-Date: 2027-01-02  02:06:11
+
+          Start-Date: 2027-01-02  07:50:58
+          Commandline: apt install jq
+          Requested-By: admin (1000)
+          Install: libonig5:amd64 (6.9.9-1build1, automatic), jq:amd64 (1.7.1-3ubuntu0.24.04.4), libjq1:amd64 (1.7.1-3ubuntu0.24.04.4, automatic)
+          End-Date: 2027-01-02  07:50:59
+  - id: history-jq
+    match:
+      - '(sudo )?grep ["'']?jq["'']? /var/log/apt/history\.log'
+    example: grep jq /var/log/apt/history.log
+    why: soporte quitó yq, y después autoremove se llevó lo que había llegado como dependencia de yq. Entre eso iba jq. Para apt ya sobraba, porque nadie le dijo que reportes lo usaba.
+    blocked: 'Remove: libonig5:amd64 (6.9.9-1build1), python3-xmltodict:amd64 (0.13.0-1ubuntu0.24.04.1), libyaml-0-2:amd64 (0.2.5-1build1), python3-argcomplete:amd64 (3.1.4-1ubuntu0.1), python3-yaml:amd64 (6.0.1-2build2), jq:amd64 (1.7.1-3ubuntu0.24.04.4), libjq1:amd64 (1.7.1-3ubuntu0.24.04.4), python3-toml:amd64 (0.10.2-1)'
+    reveals: por-que-falta
+    requires: segundo-error
+    blockedWhy: Anota qué cambió durante el mantenimiento. Quitaron yq, y autoremove se llevó ocho paquetes más. Todavía nada dice que reportes use alguno, así que vuelve aquí cuando el servicio te diga qué le falta.
+    output: 'Remove: libonig5:amd64 (6.9.9-1build1), python3-xmltodict:amd64 (0.13.0-1ubuntu0.24.04.1), libyaml-0-2:amd64 (0.2.5-1build1), python3-argcomplete:amd64 (3.1.4-1ubuntu0.1), python3-yaml:amd64 (6.0.1-2build2), jq:amd64 (1.7.1-3ubuntu0.24.04.4), libjq1:amd64 (1.7.1-3ubuntu0.24.04.4), python3-toml:amd64 (0.10.2-1)'
+    after:
+      - when: jq-instalado
+        output: |-
+          Remove: libonig5:amd64 (6.9.9-1build1), python3-xmltodict:amd64 (0.13.0-1ubuntu0.24.04.1), libyaml-0-2:amd64 (0.2.5-1build1), python3-argcomplete:amd64 (3.1.4-1ubuntu0.1), python3-yaml:amd64 (6.0.1-2build2), jq:amd64 (1.7.1-3ubuntu0.24.04.4), libjq1:amd64 (1.7.1-3ubuntu0.24.04.4), python3-toml:amd64 (0.10.2-1)
+          Commandline: apt install jq
+          Install: libonig5:amd64 (6.9.9-1build1, automatic), jq:amd64 (1.7.1-3ubuntu0.24.04.4), libjq1:amd64 (1.7.1-3ubuntu0.24.04.4, automatic)
+  - id: history-commands
+    match:
+      - '(sudo )?grep Commandline /var/log/apt/history\.log'
+    example: grep Commandline /var/log/apt/history.log
+    why: Aquí están los comandos del mantenimiento. autoremove no dice qué se llevó, para eso abre el archivo completo.
+    output: |-
+      Commandline: apt remove -y yq
+      Commandline: apt autoremove -y
+    after:
+      - when: jq-instalado
+        output: |-
+          Commandline: apt remove -y yq
+          Commandline: apt autoremove -y
+          Commandline: apt install jq
+  - id: ls-apt
+    match:
+      - '(sudo )?ls /var/log/apt/?'
+    example: ls /var/log/apt
+    why: history.log es el historial de lo que apt instaló, actualizó y quitó.
+    output: eipp.log.xz  history.log  term.log
+  - id: install-again
+    match:
+      - 'sudo apt(-get)? install( -y)? jq( -y)?'
+    example: sudo apt install jq
+    why: Ya está instalado. Falta que el servicio vuelva a intentarlo.
+    given:
+      found:
+        - jq-instalado
+    output: |-
+      Reading package lists... Done
+      Building dependency tree... Done
+      Reading state information... Done
+      jq is already the newest version (1.7.1-3ubuntu0.24.04.4).
+      0 upgraded, 0 newly installed, 0 to remove and 6 not upgraded.
+  - id: install-yes
+    match:
+      - 'sudo apt(-get)? install( -y jq| jq -y)'
+    example: sudo apt install -y jq
+    why: Como lo pediste por su nombre, apt ya no lo ve como una dependencia que sobra, y autoremove no se lo volverá a llevar.
+    reveals: jq-instalado
+    requires: segundo-error
+    blocked: ''
+    blockedWhy: El lab todavía no lo aplica. Nada te ha dicho que a reportes le falte jq, y cambiar cosas sin saber por qué hace más difícil saber qué lo arregló.
+    output: |-
+      Reading package lists... Done
+      Building dependency tree... Done
+      Reading state information... Done
+      The following additional packages will be installed:
+        libjq1 libonig5
+      The following NEW packages will be installed:
+        jq libjq1 libonig5
+      0 upgraded, 3 newly installed, 0 to remove and 6 not upgraded.
+      Need to get 383 kB of archives.
+      After this operation, 1140 kB of additional disk space will be used.
+      Get:1 http://archive.ubuntu.com/ubuntu noble/main amd64 libonig5 amd64 6.9.9-1build1 [172 kB]
+      Get:2 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libjq1 amd64 1.7.1-3ubuntu0.24.04.4 [144 kB]
+      Get:3 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 jq amd64 1.7.1-3ubuntu0.24.04.4 [65.8 kB]
+      Fetched 383 kB in 1s (336 kB/s)
+      Selecting previously unselected package libonig5:amd64.
+      Preparing to unpack .../libonig5_6.9.9-1build1_amd64.deb ...
+      Unpacking libonig5:amd64 (6.9.9-1build1) ...
+      Selecting previously unselected package libjq1:amd64.
+      Preparing to unpack .../libjq1_1.7.1-3ubuntu0.24.04.4_amd64.deb ...
+      Unpacking libjq1:amd64 (1.7.1-3ubuntu0.24.04.4) ...
+      Selecting previously unselected package jq.
+      Preparing to unpack .../jq_1.7.1-3ubuntu0.24.04.4_amd64.deb ...
+      Unpacking jq (1.7.1-3ubuntu0.24.04.4) ...
+      Setting up libonig5:amd64 (6.9.9-1build1) ...
+      Setting up libjq1:amd64 (1.7.1-3ubuntu0.24.04.4) ...
+      Setting up jq (1.7.1-3ubuntu0.24.04.4) ...
+      Processing triggers for libc-bin (2.39-0ubuntu8.13) ...
+  - id: install
+    match:
+      - 'sudo apt(-get)? install jq'
+    example: sudo apt install jq
+    why: Como lo pediste por su nombre, apt ya no lo ve como una dependencia que sobra, y autoremove no se lo volverá a llevar.
+    reveals: jq-instalado
+    requires: segundo-error
+    blocked: ''
+    blockedWhy: El lab todavía no lo aplica. Nada te ha dicho que a reportes le falte jq, y cambiar cosas sin saber por qué hace más difícil saber qué lo arregló.
+    output: |-
+      Reading package lists... Done
+      Building dependency tree... Done
+      Reading state information... Done
+      The following additional packages will be installed:
+        libjq1 libonig5
+      The following NEW packages will be installed:
+        jq libjq1 libonig5
+      0 upgraded, 3 newly installed, 0 to remove and 6 not upgraded.
+      Need to get 383 kB of archives.
+      After this operation, 1140 kB of additional disk space will be used.
+      Do you want to continue? [Y/n] y
+      Get:1 http://archive.ubuntu.com/ubuntu noble/main amd64 libonig5 amd64 6.9.9-1build1 [172 kB]
+      Get:2 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 libjq1 amd64 1.7.1-3ubuntu0.24.04.4 [144 kB]
+      Get:3 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 jq amd64 1.7.1-3ubuntu0.24.04.4 [65.8 kB]
+      Fetched 383 kB in 1s (336 kB/s)
+      Selecting previously unselected package libonig5:amd64.
+      Preparing to unpack .../libonig5_6.9.9-1build1_amd64.deb ...
+      Unpacking libonig5:amd64 (6.9.9-1build1) ...
+      Selecting previously unselected package libjq1:amd64.
+      Preparing to unpack .../libjq1_1.7.1-3ubuntu0.24.04.4_amd64.deb ...
+      Unpacking libjq1:amd64 (1.7.1-3ubuntu0.24.04.4) ...
+      Selecting previously unselected package jq.
+      Preparing to unpack .../jq_1.7.1-3ubuntu0.24.04.4_amd64.deb ...
+      Unpacking jq (1.7.1-3ubuntu0.24.04.4) ...
+      Setting up libonig5:amd64 (6.9.9-1build1) ...
+      Setting up libjq1:amd64 (1.7.1-3ubuntu0.24.04.4) ...
+      Setting up jq (1.7.1-3ubuntu0.24.04.4) ...
+      Processing triggers for libc-bin (2.39-0ubuntu8.13) ...
+  - id: install-nosudo
+    match:
+      - 'apt(-get)? install( -y)? jq( -y)?'
+    example: apt install jq
+    why: Instalar escribe en carpetas del sistema, así que pide privilegios. La pista está al final, are you root.
+    output: |-
+      E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)
+      E: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?
+  - id: install-sim
+    match:
+      - 'apt(-get)? install (-s jq|jq -s)'
+    example: apt install -s jq
+    why: Con -s ves qué haría sin hacerlo. Instalaría jq y las dos bibliotecas que necesita, y no quitaría nada.
+    output: |-
+      NOTE: This is only a simulation!
+            apt needs root privileges for real execution.
+            Keep also in mind that locking is deactivated,
+            so don't depend on the relevance to the real current situation!
+      Reading package lists... Done
+      Building dependency tree... Done
+      Reading state information... Done
+      The following additional packages will be installed:
+        libjq1 libonig5
+      The following NEW packages will be installed:
+        jq libjq1 libonig5
+      0 upgraded, 3 newly installed, 0 to remove and 6 not upgraded.
+      Inst libonig5 (6.9.9-1build1 Ubuntu:24.04/noble [amd64])
+      Inst libjq1 (1.7.1-3ubuntu0.24.04.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+      Inst jq (1.7.1-3ubuntu0.24.04.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+      Conf libonig5 (6.9.9-1build1 Ubuntu:24.04/noble [amd64])
+      Conf libjq1 (1.7.1-3ubuntu0.24.04.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+      Conf jq (1.7.1-3ubuntu0.24.04.4 Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security [amd64])
+    after:
+      - when: jq-instalado
+        output: |-
+          NOTE: This is only a simulation!
+                apt needs root privileges for real execution.
+                Keep also in mind that locking is deactivated,
+                so don't depend on the relevance to the real current situation!
+          Reading package lists... Done
+          Building dependency tree... Done
+          Reading state information... Done
+          jq is already the newest version (1.7.1-3ubuntu0.24.04.4).
+          0 upgraded, 0 newly installed, 0 to remove and 6 not upgraded.
+  - id: install-yq
+    match:
+      - 'sudo apt(-get)? install( -y)? yq( -y)?'
+    example: sudo apt install yq
+    why: El lab no lo aplica. Traería jq otra vez, pero como dependencia, y el próximo autoremove podría llevárselo de nuevo. Instala por su nombre lo que el servicio usa.
+    output: ''
+hints:
+  - status te dice que está caído, no por qué. Cuando systemd deja de intentarlo, lo que dijo el programa queda más atrás, en su journal.
+  - Compara quién es el dueño y el grupo de lo que no puede leer con el usuario que dice la unidad. Después de arreglarlo vuelve a leer los logs, porque una falla puede tapar a otra.
+  - Si falta un programa que antes estaba, algo lo quitó. apt guarda en /var/log/apt/history.log qué hizo y a qué hora.
+solution:
+  - journal
+  - ls-conf
+  - chown
+  - restart-retry
+  - journal-second-n20
+  - history
+  - install
+  - restart-final
+shortPath: journalctl -u tiene lo que status ya no muestra, que el programa no puede leer su configuración. ls -l dice por qué, el archivo quedó en el grupo root, y cambiar el grupo lo arregla sin abrirle la contraseña a nadie. Al reiniciar aparece otra falla que la primera tapaba, falta jq. El historial de apt cuenta que se fue con autoremove, y pedirlo por su nombre evita que vuelva a pasar. Después de cada arreglo, vuelve a leer el error. Si cambió, avanzaste.
+testedWith:
+  - Ubuntu 24.04 LTS
+  - systemd 255
+  - apt 2.8.4
+sources:
+  - https://manpages.ubuntu.com/manpages/noble/man1/systemctl.1.html
+  - https://manpages.ubuntu.com/manpages/noble/man1/journalctl.1.html
+  - https://manpages.ubuntu.com/manpages/noble/man5/systemd.unit.5.html
+  - https://manpages.ubuntu.com/manpages/noble/man1/chown.1.html
+  - https://manpages.ubuntu.com/manpages/noble/man8/apt.8.html

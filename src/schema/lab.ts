@@ -15,6 +15,18 @@ const Variant = z.object({
 
 const Command = z.object({
   id: Slug,
+  /**
+   * What must have happened for this command to exist. Until then it is skipped, so the same
+   * input can mean different things, like `status` before and after a first fix.
+   */
+  given: z
+    .object({
+      /** Findings already found. */
+      found: z.array(Slug).default([]),
+      /** Commands that already worked. */
+      ran: z.array(Slug).default([]),
+    })
+    .optional(),
   /** Inputs this command accepts. The first command with a matching pattern wins. */
   match: z.array(Pattern).min(1),
   /** The canonical way to type it. It must resolve to this same command. */
@@ -57,6 +69,8 @@ export const LabSchema = z
     minutes: z.int().positive().max(120),
     summary: Prose(),
     scenario: Prose(40),
+    /** Mode the lab opens in. Learners can switch at any time. */
+    opensIn: z.enum(['guided', 'challenge']).default('guided'),
     /** Shown in the prompt, as in `admin@vm-jobs-01`. */
     host: z.string().regex(/^[a-z][a-z0-9-]*@[a-z0-9-]+$/),
     findings: z.array(Finding).min(2),
@@ -93,7 +107,14 @@ export const LabSchema = z
           issue(`depende de un hallazgo que no existe: ${variant.when}`, ['commands', i, 'after', j]);
         }
       });
-      const resolved = firstMatch(lab.commands, normalize(command.example));
+      command.given?.found.forEach((id) => {
+        if (!findingIds.includes(id)) issue(`depende de un hallazgo que no existe: ${id}`, ['commands', i, 'given']);
+      });
+      command.given?.ran.forEach((id) => {
+        if (!commandIds.includes(id)) issue(`depende de un comando que no existe: ${id}`, ['commands', i, 'given']);
+      });
+      const always = lab.commands.filter((c) => c.given === undefined || c === command);
+      const resolved = firstMatch(always, normalize(command.example));
       if (resolved !== command.id) {
         issue(`el ejemplo «${command.example}» lo toma ${resolved ?? 'ningún comando'}, no ${command.id}`, [
           'commands',
